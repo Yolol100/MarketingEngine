@@ -4,12 +4,20 @@ import json
 import sqlite3
 from .core import Blocked, OPERATIONS, build_plan, load_config
 from .transport import execute
+from .readiness import doctor
+from .measurement import load_trace, review
+from .browser_fixture import run_fixture
+from . import __version__
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="me-cli")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("capabilities")
+    commands.add_parser("doctor")
+    commands.add_parser("browser-fixture")
+    p = commands.add_parser("review-measurement")
+    p.add_argument("--trace", required=True)
     for command in ("plan", "read"):
         p = commands.add_parser(command)
         p.add_argument("--config", required=True)
@@ -22,16 +30,22 @@ def main(argv=None):
     a = parser.parse_args(argv)
     try:
         if a.command == "capabilities":
-            result = {"version": "0.1.0", "status": "CANDIDATE",
+            result = {"version": __version__, "status": "CANDIDATE",
                       "operations": sorted(OPERATIONS), "production": "BLOCKED",
                       "provider_access": "NOT_RUN", "live_write_allowed": False}
+        elif a.command == "doctor":
+            result = doctor()
+        elif a.command == "browser-fixture":
+            result = run_fixture()
+        elif a.command == "review-measurement":
+            result = review(load_trace(a.trace))
         elif a.command == "plan":
             _, cfg = load_config(a.config)
             result = build_plan(cfg, a.client, a.operation, a.start, a.end).preview()
         else:
             result = execute(a.config, a.client, a.operation, a.start, a.end, a.confirm_plan)
         print(json.dumps(result, ensure_ascii=True, allow_nan=False, sort_keys=True))
-        return 0
+        return 2 if result.get("fixture_pass") is False else 0
     except Blocked as exc:
         print(json.dumps({"status": "BLOCKED", "code": str(exc), "live_write_allowed": False}))
         return 2

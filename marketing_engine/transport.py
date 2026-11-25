@@ -7,7 +7,12 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
-from .core import Blocked, MAX_RESPONSE, CANCEL, audit, build_plan, canonical, load_config
+from .core import Blocked, MAX_RESPONSE, CANCEL, OPERATIONS, SLUG, audit, build_plan, canonical, load_config
+
+# Candidate release: no real network transport is enabled, even with a config
+# flag or a checksum. A reviewed, isolated execution release must lift this
+# gate. The public source is not an independently enforceable OS sandbox.
+REAL_TRANSPORT_RELEASED = False
 
 HOSTS = {
     "ads.summary": "googleads.googleapis.com",
@@ -67,6 +72,8 @@ def summarize(plan, data):
     try:
         if op == "ads.summary":
             rows = data.get("results", [])
+            if not isinstance(rows, list):
+                raise Blocked("UNEXPECTED_RESPONSE")
             if not rows:
                 return {"data_status": "NO_DATA"}
             if len(rows) != 1 or data.get("nextPageToken"):
@@ -83,6 +90,8 @@ def summarize(plan, data):
                     "conversions": numeric(m.get("conversions", 0))}
         if op == "ga4.summary":
             rows = data.get("rows", [])
+            if not isinstance(rows, list):
+                raise Blocked("UNEXPECTED_RESPONSE")
             if not rows:
                 return {"data_status": "NO_DATA"}
             names = [h["name"] for h in data["metricHeaders"]]
@@ -106,6 +115,8 @@ def summarize(plan, data):
             return {"data_status": "PARTIAL_PAGE" if data.get("nextPageToken") else "DATA", "count": len(rows)}
         if op == "gsc.summary":
             rows = data.get("rows", [])
+            if not isinstance(rows, list):
+                raise Blocked("UNEXPECTED_RESPONSE")
             if not rows:
                 return {"data_status": "NO_GSC_DATA"}
             if len(rows) != 1:
@@ -135,11 +146,31 @@ def summarize(plan, data):
     raise Blocked("UNSUPPORTED_OPERATION")
 
 
+def verify_fixed_plan(plan):
+    if plan.operation not in OPERATIONS or not isinstance(plan.client, str) or not SLUG.fullmatch(plan.client):
+        raise Blocked("ENDPOINT_BLOCKED")
+    provider, field, _ = OPERATIONS[plan.operation]
+    mapping = {field: plan.target}
+    if plan.login_customer_id is not None:
+        if provider != "ads":
+            raise Blocked("ENDPOINT_BLOCKED")
+        from .core import valid_field
+        valid_field("ads_login_customer_id", plan.login_customer_id)
+        mapping["ads_login_customer_id"] = plan.login_customer_id
+    expected = build_plan({"clients": {plan.client: mapping}}, plan.client,
+                          plan.operation, plan.start, plan.end)
+    if expected != plan:
+        raise Blocked("ENDPOINT_BLOCKED")
+
+
 def fetch(plan, credential):
+    verify_fixed_plan(plan)
     url = plan.url
     p = urlsplit(url)
     if p.scheme != "https" or p.netloc != HOSTS.get(plan.operation) or p.fragment:
         raise Blocked("ENDPOINT_BLOCKED")
+    if not REAL_TRANSPORT_RELEASED:
+        raise Blocked("LIVE_RUNTIME_NOT_RELEASED")
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if plan.provider in ("pagespeed", "crux"):
         url += ("&" if p.query else "?") + urlencode({"key": credential})
@@ -178,6 +209,8 @@ def execute(config_path, client, operation, start, end, confirm, *, credentials=
         raise Blocked("READS_STOPPED")
     if confirm != plan.digest:
         raise Blocked("PLAN_MISMATCH")
+    if not REAL_TRANSPORT_RELEASED and (transport is fetch or credentials is get_credential):
+        raise Blocked("LIVE_RUNTIME_NOT_RELEASED")
     audit(path, plan, "READ_STARTED")
     try:
         credential = credentials(plan)

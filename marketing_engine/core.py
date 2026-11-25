@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import stat
 from urllib.parse import quote, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,8 +55,17 @@ def unique_pairs(pairs):
 
 def private_path(path, *, must_exist=True):
     original = Path(path).expanduser().absolute()
-    if original.is_symlink():
-        raise Blocked("SYMLINK_BLOCKED")
+    # Reject symlinks and Windows reparse points anywhere in the existing path.
+    # This is defense in depth, not an ACL or race-free filesystem sandbox.
+    for candidate in (original, *original.parents):
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            raise Blocked("PRIVATE_PATH_UNAVAILABLE") from None
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise Blocked("SYMLINK_BLOCKED")
     try:
         resolved = original.resolve(strict=must_exist)
     except OSError:
@@ -75,7 +85,10 @@ def is_domain(value):
 def origin(value):
     if not isinstance(value, str) or not value.startswith("https://"):
         raise Blocked("INVALID_PUBLIC_ORIGIN")
-    p = urlsplit(value)
+    try:
+        p = urlsplit(value)
+    except ValueError:
+        raise Blocked("INVALID_PUBLIC_ORIGIN") from None
     if not is_domain(p.netloc) or p.path not in ("", "/") or p.query or p.fragment:
         raise Blocked("INVALID_PUBLIC_ORIGIN")
     return "https://" + p.netloc

@@ -24,3 +24,11 @@ Workflow: authorized target -> specialist -> authoritative source and scope -> o
 - Phase 5: one pilot, independent QA, rollback and exact permission gates. Clarity and CRM/Data Manager later after provider review. Monitoring requires scheduler, heartbeat and alert tests; local stop is never a spend cap.
 
 Current status: candidate code only. External credentials, live APIs, OS isolation, browser QA, production, monitoring, source/Skill registration: NOT_RUN. All live write operations: BLOCKED. No automatic source changes.
+
+## Candidate v0.2 additions
+
+- doctor inventories local dependencies without reading credentials or profiles.
+- review-measurement evaluates bounded normalized consent/event counts; owner QA retains acceptance authority.
+- browser-fixture exercises only fixed synthetic HTML in a fresh offline Chrome context.
+- Real network transport locked pending separately approved runtime release; exact fixed-plan reconstruction prevents alternate endpoint/method/body use in the transport.
+- See activation-checklist.md for user-required vs engineering work.
