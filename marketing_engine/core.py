@@ -1,0 +1,222 @@
+"""Strict local config, fixed read request plans, and sanitized audit events."""
+from dataclasses import asdict, dataclass
+from datetime import date, datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+from urllib.parse import quote, urlencode, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_CONFIG = 128 * 1024
+MAX_RESPONSE = 8 * 1024 * 1024
+OPERATIONS = {
+    "ads.summary": ("ads", "ads_customer_id", True),
+    "ga4.summary": ("ga4", "ga4_property_id", True),
+    "ga4.streams": ("ga4", "ga4_property_id", False),
+    "gtm.workspaces": ("gtm", "gtm_container_path", False),
+    "gsc.summary": ("gsc", "gsc_property", True),
+    "pagespeed.mobile": ("pagespeed", "public_origin", False),
+    "crux.mobile": ("crux", "public_origin", False),
+}
+FIELDS = {"ads_customer_id", "ads_login_customer_id", "ga4_property_id",
+          "gtm_container_path", "gsc_property", "public_origin"}
+SLUG = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+NUM = re.compile(r"[0-9]{1,20}")
+ADS_ID = re.compile(r"[0-9]{10}")
+DOMAIN = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+CANCEL = "STOP_ALL_READS.flag"
+
+
+class Blocked(Exception):
+    """Public-safe error code; never include credentials or provider body."""
+
+
+def canonical(obj):
+    return json.dumps(obj, sort_keys=True, ensure_ascii=True, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+
+
+def sha(obj):
+    return hashlib.sha256(canonical(obj)).hexdigest()
+
+
+def unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Blocked("DUPLICATE_JSON_KEY")
+        result[key] = value
+    return result
+
+
+def private_path(path, *, must_exist=True):
+    original = Path(path).expanduser().absolute()
+    if original.is_symlink():
+        raise Blocked("SYMLINK_BLOCKED")
+    try:
+        resolved = original.resolve(strict=must_exist)
+    except OSError:
+        raise Blocked("PRIVATE_PATH_UNAVAILABLE") from None
+    if resolved == ROOT or ROOT in resolved.parents:
+        raise Blocked("PRIVATE_PATH_IN_CHECKOUT")
+    if any((p / ".git").exists() for p in (resolved, *resolved.parents)):
+        raise Blocked("PRIVATE_PATH_IN_GIT")
+    return resolved
+
+
+def is_domain(value):
+    return isinstance(value, str) and DOMAIN.fullmatch(value) is not None and not value.endswith(
+        (".local", ".internal", ".localhost", ".test", ".invalid"))
+
+
+def origin(value):
+    if not isinstance(value, str) or not value.startswith("https://"):
+        raise Blocked("INVALID_PUBLIC_ORIGIN")
+    p = urlsplit(value)
+    if not is_domain(p.netloc) or p.path not in ("", "/") or p.query or p.fragment:
+        raise Blocked("INVALID_PUBLIC_ORIGIN")
+    return "https://" + p.netloc
+
+
+def valid_field(key, val):
+    if not isinstance(val, str):
+        raise Blocked("INVALID_TARGET")
+    if key in ("ads_customer_id", "ads_login_customer_id"):
+        ok = ADS_ID.fullmatch(val)
+    elif key == "ga4_property_id":
+        ok = NUM.fullmatch(val)
+    elif key == "gtm_container_path":
+        ok = re.fullmatch(r"accounts/[0-9]{1,20}/containers/[0-9]{1,20}", val)
+    elif key == "gsc_property":
+        if val.startswith("sc-domain:"):
+            ok = is_domain(val[10:])
+        else:
+            ok = val == origin(val) + "/"
+    elif key == "public_origin":
+        ok = val == origin(val)
+    else:
+        ok = False
+    if not ok:
+        raise Blocked("INVALID_TARGET")
+
+
+def load_config(path):
+    path = private_path(path)
+    if not path.is_file() or path.stat().st_size > MAX_CONFIG:
+        raise Blocked("INVALID_CONFIG_FILE")
+    with path.open("rb") as f:
+        raw = f.read(MAX_CONFIG + 1)
+    if len(raw) > MAX_CONFIG:
+        raise Blocked("INVALID_CONFIG_FILE")
+    try:
+        cfg = json.loads(raw, object_pairs_hook=unique_pairs)
+    except (ValueError, UnicodeError):
+        raise Blocked("INVALID_CONFIG_JSON") from None
+    if (not isinstance(cfg, dict) or set(cfg) != {"schema_version", "live_reads_enabled", "clients"}
+            or type(cfg["schema_version"]) is not int or cfg["schema_version"] != 1
+            or type(cfg["live_reads_enabled"]) is not bool or not isinstance(cfg["clients"], dict)
+            or not 1 <= len(cfg["clients"]) <= 200):
+        raise Blocked("INVALID_CONFIG_SCHEMA")
+    for slug, mapping in cfg["clients"].items():
+        if not SLUG.fullmatch(slug) or not isinstance(mapping, dict) or not mapping or set(mapping) - FIELDS:
+            raise Blocked("INVALID_CLIENT_MAPPING")
+        for key, val in mapping.items():
+            valid_field(key, val)
+        if "ads_login_customer_id" in mapping and "ads_customer_id" not in mapping:
+            raise Blocked("INVALID_CLIENT_MAPPING")
+    return path, cfg
+
+
+def validate_dates(start, end, required):
+    if not required:
+        if start is not None or end is not None:
+            raise Blocked("UNEXPECTED_DATE_RANGE")
+        return
+    if not isinstance(start, str) or not isinstance(end, str):
+        raise Blocked("DATE_RANGE_REQUIRED")
+    try:
+        a, b = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        raise Blocked("INVALID_DATE_RANGE") from None
+    if (a.isoformat() != start or b.isoformat() != end or a > b or
+            (b - a).days > 365 or b > datetime.now(timezone.utc).date()):
+        raise Blocked("INVALID_DATE_RANGE")
+
+
+@dataclass(frozen=True)
+class RequestPlan:
+    operation: str
+    provider: str
+    client: str
+    target: str
+    method: str
+    url: str
+    body: dict | None
+    start: str | None = None
+    end: str | None = None
+    login_customer_id: str | None = None
+
+    @property
+    def digest(self):
+        return sha(asdict(self))
+
+    def preview(self):
+        return {"operation": self.operation, "provider": self.provider, "plan_sha256": self.digest,
+                "start": self.start, "end": self.end, "method": self.method,
+                "status": "PLAN_ONLY", "live_read_verified": False, "live_write_allowed": False}
+
+
+def build_plan(cfg, client, operation, start=None, end=None):
+    if operation not in OPERATIONS:
+        raise Blocked("UNSUPPORTED_OPERATION")
+    if client not in cfg["clients"]:
+        raise Blocked("UNKNOWN_CLIENT")
+    provider, field, dated = OPERATIONS[operation]
+    mapping = cfg["clients"][client]
+    if field not in mapping:
+        raise Blocked("TARGET_NOT_CONFIGURED")
+    target = mapping[field]
+    valid_field(field, target)
+    validate_dates(start, end, dated)
+    method, body, login = "GET", None, None
+    if operation == "ads.summary":
+        method = "POST"
+        url = f"https://googleads.googleapis.com/v26/customers/{target}/googleAds:search"
+        body = {"query": ("SELECT customer.id, customer.currency_code, metrics.impressions, "
+                          "metrics.clicks, metrics.cost_micros, metrics.conversions FROM customer "
+                          f"WHERE segments.date BETWEEN '{start}' AND '{end}'")}
+        login = mapping.get("ads_login_customer_id")
+    elif operation == "ga4.summary":
+        method = "POST"
+        url = f"https://analyticsdata.googleapis.com/v1beta/properties/{target}:runReport"
+        body = {"dateRanges": [{"startDate": start, "endDate": end}],
+                "metrics": [{"name": n} for n in ("sessions", "activeUsers", "keyEvents")], "limit": "1"}
+    elif operation == "ga4.streams":
+        url = f"https://analyticsadmin.googleapis.com/v1beta/properties/{target}/dataStreams?pageSize=50"
+    elif operation == "gtm.workspaces":
+        url = f"https://tagmanager.googleapis.com/tagmanager/v2/{target}/workspaces"
+    elif operation == "gsc.summary":
+        method = "POST"
+        url = "https://www.googleapis.com/webmasters/v3/sites/" + quote(target, safe="") + "/searchAnalytics/query"
+        body = {"startDate": start, "endDate": end, "dimensions": [], "type": "web",
+                "dataState": "final", "rowLimit": 1}
+    elif operation == "pagespeed.mobile":
+        url = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed?" + urlencode(
+            {"url": target + "/", "strategy": "mobile", "category": "performance"})
+    elif operation == "crux.mobile":
+        method = "POST"
+        url = "https://chromeuxreport.googleapis.com/v1/records:queryRecord"
+        body = {"origin": target, "formFactor": "PHONE",
+                "metrics": ["largest_contentful_paint", "interaction_to_next_paint", "cumulative_layout_shift"]}
+    return RequestPlan(operation, provider, client, target, method, url, body, start, end, login)
+
+
+def audit(path, plan, status):
+    db = private_path(path.parent / "audit.sqlite3", must_exist=False)
+    with sqlite3.connect(db, timeout=5) as con:
+        con.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, utc TEXT NOT NULL, "
+                    "plan_sha256 TEXT NOT NULL, operation TEXT NOT NULL, status TEXT NOT NULL)")
+        con.execute("INSERT INTO events(utc,plan_sha256,operation,status) VALUES (?,?,?,?)",
+                    (datetime.now(timezone.utc).isoformat(), plan.digest, plan.operation, status))

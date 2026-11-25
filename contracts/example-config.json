@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "live_reads_enabled": false,
+  "clients": {
+    "example": {
+      "ads_customer_id": "0000000000",
+      "ga4_property_id": "0",
+      "gtm_container_path": "accounts/0/containers/0",
+      "gsc_property": "sc-domain:example.com",
+      "public_origin": "https://example.com"
+    }
+  }
+}

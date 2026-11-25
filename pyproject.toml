@@ -1,0 +1,9 @@
+[project]
+name = "webactueel-marketing-engine"
+version = "0.1.0"
+description = "Local, read-only marketing execution foundation"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+me-cli = "marketing_engine.cli:main"

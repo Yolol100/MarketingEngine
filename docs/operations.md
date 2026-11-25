@@ -1,0 +1,19 @@
+# Operator runbook — candidate, not production approval
+
+1. Keep the source checkout code-only. Create a private local data directory with independently verified OS ACLs, outside Git; copy the synthetic config there and replace targets with explicitly authorized account/property IDs. No client names or values belong in public Git.
+2. Verify current API access, OAuth scopes and billing eligibility against provider docs. Never enable paid services automatically. Ads access is associated with the OAuth project's API access level after September 9, 2026; old REST authentication docs may still mention a developer token. Verify actual access with a test account first.
+3. Install the optional, audited keyring dependency in a dedicated virtual environment only after version/supply-chain review. Use Windows Credential Manager (WinVault) directly; do not supply tokens in chat, command arguments, Git, shell history or JSON. A trusted operator provisions a short-lived OAuth access token under service marketingengine-read/<client>/<provider>, username access-token; PSI and CrUX use username api-key. Tokens must come from independently authorized read identities. GA4 analytics.readonly, GTM tagmanager.readonly and GSC webmasters.readonly are appropriate; Ads adwords scope is NOT read-only, so use the Google Ads account's actual read-only role. No refresh flow is implemented. The CLI is not a sandbox or an OAuth issuance service.
+4. Run the plan command with the exact client, operation and dates. Confirm the mapping privately, enable live_reads_enabled in the private config only when approved, then run the same arguments using read and --confirm-plan <plan hash>. The hash detects changed parameters, not authority or proof of authorization. Do not run against real accounts until isolation and permission checks pass. Local STOP_ALL_READS.flag blocks new reads, not in-flight requests.
+5. Compact numeric output is returned; the SQLite journal in the private config directory stores status, operation and plan hash only. It is not tamper-proof and does not provide a write replay store. Do not send raw provider responses or account IDs to chat. A successful response still needs independent comparison. Partial pages and no data are explicitly marked. No retries, redirects or alternative access path after denial.
+
+This build has no mutations, approval signer, browser automation, test-order submission, live monitoring or rollback executor. The next write release needs separate signed-intent verification, privileged executor isolated from the general desktop tool, durable replay reconciliation, provider validation, baseline and independent QA. Do not use a checksum as write approval.
+
+## Official endpoint references (reviewed 2026-11-26)
+- Ads: https://developers.google.com/google-ads/api/docs/api-policy/developer-token and https://developers.google.com/google-ads/api/rest/common/search
+- GA4: https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport and https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.dataStreams/list
+- GTM: https://developers.google.com/tag-platform/tag-manager/api/reference/rest/v2/accounts.containers.workspaces/list
+- GSC: https://developers.google.com/webmaster-tools/v1/searchanalytics/query
+- PSI: https://developers.google.com/speed/docs/insights/v5/reference/pagespeedapi/runpagespeed
+- CrUX: https://developer.chrome.com/docs/crux/api
+
+No quota or availability guarantees. GSC summaries are subject to reporting limitations; GA4 has latency/thresholding; PSI is a lab observation, not field proof; CrUX can have missing field data. Date ranges are bounded to 366 days by this client, not a claim about provider retention.

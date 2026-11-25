@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.sqlite*
+*.db
+*.db-*
+.env*
+clients.json
+*.pem
+*.key
+*credentials*.json
+*token*.json
+runtime/
+reports/
+artifacts/
