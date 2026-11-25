@@ -87,7 +87,7 @@ try {
         $required = if ($sid -eq $user.SID.Value) {
             [Security.AccessControl.FileSystemRights]::Modify
         } else { [Security.AccessControl.FileSystemRights]::FullControl }
-        if ($rule.Count -ne 1 -or $rule[0].FileSystemRights -ne $required) {
+        if ($rule.Count -ne 1 -or $rule[0].FileSystemRights -ne ($required -bor [Security.AccessControl.FileSystemRights]::Synchronize)) {
             throw 'ACL_RIGHTS_MISMATCH'
         }
     }
