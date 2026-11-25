@@ -16,6 +16,11 @@ REAL_TRANSPORT_RELEASED = False
 
 HOSTS = {
     "ads.summary": "googleads.googleapis.com",
+    "ads.campaigns": "googleads.googleapis.com",
+    "ads.conversion_actions": "googleads.googleapis.com",
+    "ga4.key_events": "analyticsadmin.googleapis.com",
+    "ga4.ads_links": "analyticsadmin.googleapis.com",
+    "gtm.live_version": "tagmanager.googleapis.com",
     "ga4.summary": "analyticsdata.googleapis.com",
     "ga4.streams": "analyticsadmin.googleapis.com",
     "gtm.workspaces": "tagmanager.googleapis.com",
@@ -70,6 +75,9 @@ def summarize(plan, data):
         raise Blocked("UNEXPECTED_RESPONSE")
     op = plan.operation
     try:
+        if op in ("ads.campaigns", "ads.conversion_actions", "ga4.key_events", "ga4.ads_links", "gtm.live_version"):
+            from .inventory import summarize_inventory
+            return summarize_inventory(plan, data)
         if op == "ads.summary":
             rows = data.get("results", [])
             if not isinstance(rows, list):

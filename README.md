@@ -2,7 +2,7 @@
 
 Compact, local, API-first execution layer for Webactueel. The existing workflow remains the sole controller; this is not an AI, an orchestrator, a WordPress connector or a hosted service.
 
-## v0.2 candidate: read-only foundation and synthetic measurement QA
+## v0.3 candidate: read-only audit planning and synthetic measurement QA
 
 Fixed request builders for Google Ads v26, GA4 Data/Admin, GTM, Search Console, PageSpeed and CrUX. No arbitrary shell, URLs, GAQL, mutations, authenticated browser actions, credential issuance, scheduler or automatic publishing. An optional browser fixture uses fixed synthetic HTML only. A request builder is not proof of provider access.
 
@@ -11,6 +11,7 @@ Python 3.11+; offline core has no third-party dependencies. Run from the checkou
     python -m marketing_engine capabilities
     python -m unittest discover -s tests -v
     python -m marketing_engine doctor
+    python -m marketing_engine audit-plan --config C:\Private\MarketingEngine\clients.json --client example --start 2026-10-01 --end 2026-10-31
     python -m marketing_engine browser-fixture
     python -m marketing_engine review-measurement --trace C:\Private\MarketingEngine\trace.json
     python -m marketing_engine plan --config C:\Private\MarketingEngine\clients.json --client example --operation ads.summary --start 2026-10-01 --end 2026-10-31

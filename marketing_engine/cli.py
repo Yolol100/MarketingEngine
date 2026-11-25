@@ -7,6 +7,7 @@ from .transport import execute
 from .readiness import doctor
 from .measurement import load_trace, review
 from .browser_fixture import run_fixture
+from .inventory import audit_plan
 from . import __version__
 
 
@@ -16,6 +17,11 @@ def main(argv=None):
     commands.add_parser("capabilities")
     commands.add_parser("doctor")
     commands.add_parser("browser-fixture")
+    p = commands.add_parser("audit-plan")
+    p.add_argument("--config", required=True)
+    p.add_argument("--client", required=True)
+    p.add_argument("--start", required=True)
+    p.add_argument("--end", required=True)
     p = commands.add_parser("review-measurement")
     p.add_argument("--trace", required=True)
     for command in ("plan", "read"):
@@ -33,6 +39,9 @@ def main(argv=None):
             result = {"version": __version__, "status": "CANDIDATE",
                       "operations": sorted(OPERATIONS), "production": "BLOCKED",
                       "provider_access": "NOT_RUN", "live_write_allowed": False}
+        elif a.command == "audit-plan":
+            _, cfg = load_config(a.config)
+            result = audit_plan(cfg, a.client, a.start, a.end)
         elif a.command == "doctor":
             result = doctor()
         elif a.command == "browser-fixture":

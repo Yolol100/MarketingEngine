@@ -15,6 +15,11 @@ MAX_CONFIG = 128 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
 OPERATIONS = {
     "ads.summary": ("ads", "ads_customer_id", True),
+    "ads.campaigns": ("ads", "ads_customer_id", False),
+    "ads.conversion_actions": ("ads", "ads_customer_id", False),
+    "ga4.key_events": ("ga4", "ga4_property_id", False),
+    "ga4.ads_links": ("ga4", "ga4_property_id", False),
+    "gtm.live_version": ("gtm", "gtm_container_path", False),
     "ga4.summary": ("ga4", "ga4_property_id", True),
     "ga4.streams": ("ga4", "ga4_property_id", False),
     "gtm.workspaces": ("gtm", "gtm_container_path", False),
@@ -133,11 +138,19 @@ def load_config(path):
             or type(cfg["live_reads_enabled"]) is not bool or not isinstance(cfg["clients"], dict)
             or not 1 <= len(cfg["clients"]) <= 200):
         raise Blocked("INVALID_CONFIG_SCHEMA")
+    seen_targets = set()
     for slug, mapping in cfg["clients"].items():
         if not SLUG.fullmatch(slug) or not isinstance(mapping, dict) or not mapping or set(mapping) - FIELDS:
             raise Blocked("INVALID_CLIENT_MAPPING")
         for key, val in mapping.items():
             valid_field(key, val)
+            # A shared manager is allowed; reporting targets are not shared
+            # across distinct clients in this deliberately strict first release.
+            if key != "ads_login_customer_id":
+                identity = (key, val)
+                if identity in seen_targets:
+                    raise Blocked("CROSS_CLIENT_TARGET_REUSE")
+                seen_targets.add(identity)
         if "ads_login_customer_id" in mapping and "ads_customer_id" not in mapping:
             raise Blocked("INVALID_CLIENT_MAPPING")
     return path, cfg
@@ -202,6 +215,15 @@ def build_plan(cfg, client, operation, start=None, end=None):
                           "metrics.clicks, metrics.cost_micros, metrics.conversions FROM customer "
                           f"WHERE segments.date BETWEEN '{start}' AND '{end}'")}
         login = mapping.get("ads_login_customer_id")
+    elif operation in ("ads.campaigns", "ads.conversion_actions"):
+        method = "POST"
+        url = f"https://googleads.googleapis.com/v26/customers/{target}/googleAds:search"
+        query = {
+            "ads.campaigns": "SELECT campaign.resource_name, campaign.status FROM campaign ORDER BY campaign.resource_name LIMIT 1001",
+            "ads.conversion_actions": "SELECT conversion_action.resource_name, conversion_action.status, conversion_action.primary_for_goal, conversion_action.category FROM conversion_action ORDER BY conversion_action.resource_name LIMIT 1001",
+        }[operation]
+        body = {"query": query}
+        login = mapping.get("ads_login_customer_id")
     elif operation == "ga4.summary":
         method = "POST"
         url = f"https://analyticsdata.googleapis.com/v1beta/properties/{target}:runReport"
@@ -209,6 +231,11 @@ def build_plan(cfg, client, operation, start=None, end=None):
                 "metrics": [{"name": n} for n in ("sessions", "activeUsers", "keyEvents")], "limit": "1"}
     elif operation == "ga4.streams":
         url = f"https://analyticsadmin.googleapis.com/v1beta/properties/{target}/dataStreams?pageSize=50"
+    elif operation in ("ga4.key_events", "ga4.ads_links"):
+        collection = "keyEvents" if operation == "ga4.key_events" else "googleAdsLinks"
+        url = f"https://analyticsadmin.googleapis.com/v1beta/properties/{target}/{collection}?pageSize=50"
+    elif operation == "gtm.live_version":
+        url = f"https://tagmanager.googleapis.com/tagmanager/v2/{target}/versions:live"
     elif operation == "gtm.workspaces":
         url = f"https://tagmanager.googleapis.com/tagmanager/v2/{target}/workspaces"
     elif operation == "gsc.summary":

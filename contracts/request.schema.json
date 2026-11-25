@@ -20,7 +20,12 @@
         "gtm.workspaces",
         "gsc.summary",
         "pagespeed.mobile",
-        "crux.mobile"
+        "crux.mobile",
+        "ads.campaigns",
+        "ads.conversion_actions",
+        "ga4.key_events",
+        "ga4.ads_links",
+        "gtm.live_version"
       ]
     },
     "start": {

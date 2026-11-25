@@ -32,3 +32,9 @@ Current status: candidate code only. External credentials, live APIs, OS isolati
 - browser-fixture exercises only fixed synthetic HTML in a fresh offline Chrome context.
 - Real network transport locked pending separately approved runtime release; exact fixed-plan reconstruction prevents alternate endpoint/method/body use in the transport.
 - See activation-checklist.md for user-required vs engineering work.
+
+## Candidate v0.3 additions
+
+- Single-client audit-plan compiles twelve fixed, offline requests; missing account mappings are explicit. Shared manager IDs are permitted, but duplicate reporting target mappings across clients fail closed.
+- Inventory reads for campaign status, conversion-action role, GA4 key events, Ads links and live GTM version are implemented as request/response adapters. Responses retain aggregate counts only; partial pages are not full inventories. Cross-account Ads conversion tracking needs separate authorized ownership validation; no primary-for-goal flag is treated as proof of bidding behavior. GTM published configuration is not runtime tracking evidence.
+- Official references: https://developers.google.com/google-ads/api/fields/v26/campaign ; https://developers.google.com/google-ads/api/fields/v26/conversion_action ; https://developers.google.com/google-ads/api/docs/conversions/goals/overview ; https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.keyEvents/list ; https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/properties.googleAdsLinks/list ; https://developers.google.com/tag-platform/tag-manager/api/reference/rest/v2/accounts.containers.versions/live . Reviewed 2026-11-26. Real endpoints remain NOT_RUN; no network or credential path is released.
