@@ -5,10 +5,19 @@ param([switch]$Provision)
 
 $ErrorActionPreference = 'Stop'
 $Account = 'MarketingEngine'
+$Description = 'Restricted MarketingEngine runtime'
 $Root = Join-Path $env:ProgramData 'WebactueelMarketingEngine'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+# Validate this platform's description limit before requesting a password.
+$descriptionRule = (Get-Command New-LocalUser).Parameters['Description'].Attributes |
+    Where-Object { $_ -is [System.Management.Automation.ValidateLengthAttribute] } |
+    Select-Object -First 1
+if ($Description.Length -gt 48 -or ($null -ne $descriptionRule -and
+    $Description.Length -gt $descriptionRule.MaxLength)) {
+    throw 'ACCOUNT_DESCRIPTION_TOO_LONG'
+}
 $existing = Get-LocalUser -Name $Account -ErrorAction SilentlyContinue
 $directoryExists = Test-Path -LiteralPath $Root
 $adminSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
@@ -44,7 +53,7 @@ $createdAccount = $false
 $createdRoot = $false
 try {
     if ($password.Length -lt 14) { throw 'PASSWORD_TOO_SHORT' }
-    $user = New-LocalUser -Name $Account -Password $password -Description 'Restricted MarketingEngine runtime; no administrative role'
+    $user = New-LocalUser -Name $Account -Password $password -Description $Description
     $createdAccount = $true
     $members = @(Get-LocalGroupMember -SID $usersSid)
     if ($user.SID.Value -notin @($members | ForEach-Object {$_.SID.Value})) {
