@@ -1,4 +1,5 @@
 """Strict local config, fixed read request plans, and sanitized audit events."""
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 import hashlib
@@ -215,7 +216,7 @@ def build_plan(cfg, client, operation, start=None, end=None):
 
 def audit(path, plan, status):
     db = private_path(path.parent / "audit.sqlite3", must_exist=False)
-    with sqlite3.connect(db, timeout=5) as con:
+    with closing(sqlite3.connect(db, timeout=5)) as con, con:
         con.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, utc TEXT NOT NULL, "
                     "plan_sha256 TEXT NOT NULL, operation TEXT NOT NULL, status TEXT NOT NULL)")
         con.execute("INSERT INTO events(utc,plan_sha256,operation,status) VALUES (?,?,?,?)",
