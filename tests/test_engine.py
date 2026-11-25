@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -131,7 +132,7 @@ class EngineTests(unittest.TestCase):
                          credentials=credentials, transport=transport)
         self.assertEqual(result["summary"]["clicks"], 3)
         self.assertNotIn("private", json.dumps(result))
-        with sqlite3.connect(self.path.parent / "audit.sqlite3") as con:
+        with closing(sqlite3.connect(self.path.parent / "audit.sqlite3")) as con:
             events = con.execute("SELECT status FROM events ORDER BY id").fetchall()
         self.assertEqual(events, [("READ_STARTED",), ("READ_RETURNED",)])
 
