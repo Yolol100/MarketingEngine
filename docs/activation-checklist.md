@@ -36,3 +36,24 @@ fixture simulates events, not Google services. No live submissions or tag calls.
 References: https://developers.google.com/tag-platform/security/guides/consent
 and https://developers.google.com/tag-platform/security/concepts/consent-mode
 (checked 2026-11-26); https://playwright.dev/python/docs/intro.
+
+## Local reproducibility
+
+From a reviewed code-only checkout on Windows x64 / CPython 3.11, use a fresh
+project-local virtual environment. Never install globally or attach to an existing
+Chrome session. The optional lock is specific to this platform and interpreter.
+
+    python -m venv .venv
+    .venv\Scripts\python.exe -m pip --isolated install --disable-pip-version-check --no-cache-dir --index-url https://pypi.org/simple --only-binary=:all: --require-hashes --no-deps -r requirements-browser-win-py311.lock
+    .venv\Scripts\python.exe -m pip check
+    .venv\Scripts\python.exe -m unittest discover -s tests -v
+    .venv\Scripts\python.exe -m marketing_engine doctor
+    .venv\Scripts\python.exe -m marketing_engine browser-fixture
+
+Use already installed Chrome. The fixture does not install browser binaries.
+The pinned wheels were obtained from official PyPI metadata and the Playwright
+release was checked against the Microsoft release notes. Hash pinning is
+integrity verification, not a full supply-chain audit.
+GitHub Actions exercises only synthetic offline Python tests using standard
+hosted Windows/Linux runners and commit-pinned actions. It has no customer
+credentials, self-hosted runner, publishing or provider requests.
