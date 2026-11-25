@@ -1,0 +1,37 @@
+name: Offline candidate checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Offline unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Candidate capabilities
+        run: python -m marketing_engine capabilities
+      - name: Local runtime inventory
+        run: python -m marketing_engine doctor
+
+# No customer credentials, browser sessions, live requests, deployment,
+# self-hosted runner or pull_request_target. Browser fixture is tested locally.
