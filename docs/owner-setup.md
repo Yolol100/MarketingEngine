@@ -39,3 +39,7 @@ Never share OAuth client secrets, API keys, authorization codes, access or refre
 Choose one authorized non-serving Ads test account and one explicitly authorized test/staging website. Verify exact client mapping, test-only permission and independent readback. A successful connector discovery demonstrates only that one connected surface's read capability; it does not prove the local engine integration, OIDC, or write access. Use the existing WordPress Connector only, not a second connector. No production test leads/orders or tag publication.
 
 After each step: keep the actual customer data outside Git, return only sanitized statuses, and continue with the separately approved runtime release. All actual live writes remain BLOCKED. No account or project is assumed to exist merely because this runbook exists.
+
+## Offline authorization preflight (v0.4)
+
+After owner selection, use auth-preflight to check the downloaded Desktop app JSON locally, under the dedicated identity and outside Git. A local format match is not proof of ownership, enabled APIs, billing eligibility, Google consent or a read-only Ads role. The engine does not issue tokens in this release. See controller-handoff.md for commands and boundaries.

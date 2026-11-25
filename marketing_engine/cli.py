@@ -8,6 +8,8 @@ from .readiness import doctor
 from .measurement import load_trace, review
 from .browser_fixture import run_fixture
 from .inventory import audit_plan
+from .preflight import AUTH, auth_plan
+from .controller import fingerprint, from_files
 from . import __version__
 
 
@@ -17,6 +19,18 @@ def main(argv=None):
     commands.add_parser("capabilities")
     commands.add_parser("doctor")
     commands.add_parser("browser-fixture")
+    p = commands.add_parser("auth-preflight")
+    p.add_argument("--config", required=True)
+    p.add_argument("--client", required=True)
+    p.add_argument("--provider", choices=sorted(AUTH), required=True)
+    p.add_argument("--oauth-client")
+    p.add_argument("--project")
+    for command in ("fingerprint", "controller-plan"):
+        p = commands.add_parser(command)
+        p.add_argument("--config", required=True)
+        p.add_argument("--manifest", required=True)
+        if command == "controller-plan":
+            p.add_argument("--request", required=True)
     p = commands.add_parser("audit-plan")
     p.add_argument("--config", required=True)
     p.add_argument("--client", required=True)
@@ -39,6 +53,13 @@ def main(argv=None):
             result = {"version": __version__, "status": "CANDIDATE",
                       "operations": sorted(OPERATIONS), "production": "BLOCKED",
                       "provider_access": "NOT_RUN", "live_write_allowed": False}
+        elif a.command == "auth-preflight":
+            _, cfg = load_config(a.config)
+            result = auth_plan(cfg, a.client, a.provider, a.oauth_client, a.project)
+        elif a.command in ("fingerprint", "controller-plan"):
+            _, cfg = load_config(a.config)
+            result = (fingerprint(cfg, a.manifest) if a.command == "fingerprint"
+                      else from_files(cfg, a.request, a.manifest))
         elif a.command == "audit-plan":
             _, cfg = load_config(a.config)
             result = audit_plan(cfg, a.client, a.start, a.end)

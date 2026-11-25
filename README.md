@@ -2,7 +2,7 @@
 
 Compact, local, API-first execution layer for Webactueel. The existing workflow remains the sole controller; this is not an AI, an orchestrator, a WordPress connector or a hosted service.
 
-## v0.3 candidate: read-only audit planning and synthetic measurement QA
+## v0.4 candidate: controller-bound planning, authorization preflight and synthetic measurement QA
 
 Fixed request builders for Google Ads v26, GA4 Data/Admin, GTM, Search Console, PageSpeed and CrUX. No arbitrary shell, URLs, GAQL, mutations, authenticated browser actions, credential issuance, scheduler or automatic publishing. An optional browser fixture uses fixed synthetic HTML only. A request builder is not proof of provider access.
 
@@ -25,3 +25,5 @@ All live reads remain NOT_RUN until separately proven. Live writes are BLOCKED b
 ## Integration
 
 See docs/integration.md for the controller, specialist owners, existing repositories, readback, milestones and non-goals. This candidate is not an installed Skill or registered live adapter.
+
+The new offline commands auth-preflight, fingerprint and controller-plan prepare a provider-specific consent checklist, compare local Desktop OAuth file format against the owner-selected project, and bind a controller request to the exact config and manifest bytes. See docs/controller-handoff.md. No tokens, credentials or API access are created; a matching hash is not authorization.

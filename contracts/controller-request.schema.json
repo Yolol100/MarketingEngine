@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MarketingEngine offline controller request v1 (not an authorization envelope)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "workflow_id",
+    "request_id",
+    "engine_version",
+    "client",
+    "operation",
+    "config_sha256",
+    "source_manifest_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "workflow_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{7,95}$"
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{7,95}$"
+    },
+    "engine_version": {
+      "const": "0.4.0"
+    },
+    "client": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+    },
+    "operation": {
+      "enum": [
+        "ads.campaigns",
+        "ads.conversion_actions",
+        "ads.summary",
+        "crux.mobile",
+        "ga4.ads_links",
+        "ga4.key_events",
+        "ga4.streams",
+        "ga4.summary",
+        "gsc.summary",
+        "gtm.live_version",
+        "gtm.workspaces",
+        "pagespeed.mobile",
+        "audit"
+      ]
+    },
+    "config_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "source_manifest_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "start": {
+      "type": "string",
+      "format": "date"
+    },
+    "end": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "audit",
+              "ads.summary",
+              "ga4.summary",
+              "gsc.summary"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "start"
+              ]
+            },
+            {
+              "required": [
+                "end"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
