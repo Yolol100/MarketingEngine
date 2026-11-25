@@ -57,3 +57,12 @@ integrity verification, not a full supply-chain audit.
 GitHub Actions exercises only synthetic offline Python tests using standard
 hosted Windows/Linux runners and commit-pinned actions. It has no customer
 credentials, self-hosted runner, publishing or provider requests.
+
+## Current-profile alternative
+
+A current-user synthetic-only setup can satisfy offline development readiness.
+It does not satisfy the dedicated identity or live credential isolation gate.
+The existing dedicated-account directory and its ACL remain unchanged. The
+current-profile setup script creates only new local synthetic state, leaves
+live_reads_enabled=false and adds STOP_ALL_READS.flag. No production or actual
+provider access is released by this alternative.

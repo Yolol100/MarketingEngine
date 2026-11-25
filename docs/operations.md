@@ -19,3 +19,11 @@ This build has no mutations, approval signer, live browser automation, test-orde
 - CrUX: https://developer.chrome.com/docs/crux/api
 
 No quota or availability guarantees. GSC summaries are subject to reporting limitations; GA4 has latency/thresholding; PSI is a lab observation, not field proof; CrUX can have missing field data. Date ranges are bounded to 366 days by this client, not a claim about provider retention.
+
+## Current-profile offline mode
+
+For current-user development, use scripts/windows-current-profile.ps1 and the
+synthetic config in %LOCALAPPDATA%\Webactueel\MarketingEngine. Keep the stop
+flag and disabled live reads intact. Do not treat an ACL within the same user's
+profile as isolation from Desktop Commander or other processes under that identity.
+No live credentials are provisioned in this mode.

@@ -1,6 +1,14 @@
 # Owner setup — Windows and Google (candidate only)
 
-## 1. Separate Windows identity
+## 1A. Current Windows identity (offline alternative)
+
+Use the existing non-elevated Windows session and existing project virtual environment if the owner does not want to switch Windows users. From the reviewed checkout, run:
+
+    .\scripts\windows-current-profile.ps1 -Prepare
+
+This creates a new synthetic-only data directory under the current user's LocalApplicationData, outside Git, with explicit current-user/SYSTEM/Administrators permissions, a disabled example config and STOP_ALL_READS.flag. It never overwrites existing data, changes an existing ACL, stores credentials or modifies the separate account. Run without -Prepare to audit the resulting setup. This is not an isolated executor: processes running under the same Windows identity can access the state. No live read or write release is authorized by this setup. Any future restricted-read architecture must separately establish the owner-approved authentication and access boundary; actual writes still require an independently isolated executor and signed approvals.
+
+## 1B. Separate Windows identity (optional stronger isolation)
 The current Desktop Commander session is not an elevated administration session. Do not elevate the agent, change its permissions, or run an unreviewed script as administrator. The default script mode is read-only:
 
     powershell -NoProfile -File .\scripts\windows-runtime-setup.ps1
