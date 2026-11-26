@@ -19,7 +19,7 @@ import webbrowser
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
@@ -42,16 +42,28 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 MAX_BODY = 256 * 1024
 
 
+def selected_checks(only=None):
+    if only is None:
+        return CHECKS
+    matches = tuple(c for c in CHECKS if c[0] == only)
+    if len(matches) != 1:
+        raise Blocked("UNKNOWN_DIAGNOSTIC_CHECK")
+    return matches
+
+
 def challenge(verifier):
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
 
 
-def authorization_url(client, redirect, state, verifier):
+def authorization_url(client, redirect, state, verifier, scopes=SCOPES):
+    if not scopes or not frozenset(scopes) <= SCOPES:
+        raise Blocked("UNEXPECTED_REQUESTED_SCOPES")
     return AUTH_URL + "?" + urlencode({
         "client_id": client["client_id"],
         "redirect_uri": redirect,
         "response_type": "code",
-        "scope": " ".join(sorted(SCOPES)),
+        "scope": " ".join(sorted(scopes)),
+        "include_granted_scopes": "false",
         "state": state,
         "code_challenge": challenge(verifier),
         "code_challenge_method": "S256",
@@ -119,7 +131,7 @@ class CallbackHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def get_code(client):
+def get_code(client, scopes=SCOPES):
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     with CallbackServer(("127.0.0.1", 0), CallbackHandler) as server:
@@ -127,10 +139,10 @@ def get_code(client):
         server.expected_state = state
         server.outcome = None
         server.timeout = 0.5
-        url = authorization_url(client, redirect, state, verifier)
+        url = authorization_url(client, redirect, state, verifier, scopes)
         if not webbrowser.open(url, new=2):
             raise Blocked("OWNER_BROWSER_UNAVAILABLE")
-        print("Choose the authorized Google account and review the three read-only permissions.", flush=True)
+        print("Choose the authorized Google account and review only the requested read-only permissions.", flush=True)
         end = time.monotonic() + 180
         while server.outcome is None and time.monotonic() < end:
             server.handle_request()
@@ -141,7 +153,7 @@ def get_code(client):
         return server.outcome[1], verifier, redirect
 
 
-def token_grant(data):
+def token_grant(data, scopes=SCOPES):
     if not isinstance(data, dict) or "error" in data or "refresh_token" in data:
         raise Blocked("UNEXPECTED_TOKEN_RESPONSE")
     token = data.get("access_token")
@@ -151,13 +163,13 @@ def token_grant(data):
     if not isinstance(scope, str) or not scope.strip() or len(scope) > 4096:
         raise Blocked("GRANTED_SCOPES_UNVERIFIED")
     granted = frozenset(scope.split())
-    if not granted or not granted <= SCOPES or str(data.get("token_type", "")).lower() != "bearer":
+    if not granted or not granted <= frozenset(scopes) or not granted <= SCOPES or str(data.get("token_type", "")).lower() != "bearer":
         raise Blocked("UNEXPECTED_GRANTED_SCOPES")
     return token, granted
 
 
-def request_json(opener, request):
-    with opener.open(request, timeout=15) as response:
+def request_json(opener, request, timeout=15):
+    with opener.open(request, timeout=timeout) as response:
         if response.status != 200:
             raise Blocked("NON_200_RESPONSE")
         content = response.read(MAX_BODY + 1)
@@ -169,7 +181,9 @@ def request_json(opener, request):
         return data
 
 
-def probe(opener, client, code, verifier, redirect):
+def probe(opener, client, code, verifier, redirect, only=None):
+    checks = selected_checks(only)
+    scopes = frozenset(scope for _, scope, _ in checks)
     body = urlencode({
         "client_id": client["client_id"], "client_secret": client["client_secret"],
         "code": code, "code_verifier": verifier, "redirect_uri": redirect,
@@ -177,30 +191,49 @@ def probe(opener, client, code, verifier, redirect):
     }).encode("ascii")
     reply = request_json(opener, Request(TOKEN_URL, data=body, method="POST",
                          headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}))
-    token, granted = token_grant(reply)
+    token, granted = token_grant(reply, scopes)
     results = {}
-    for name, scope, url in CHECKS:
+    for name, scope, url in checks:
         if scope not in granted:
             results[name] = "NOT_GRANTED"
             continue
         try:
             request_json(opener, Request(url, method="GET", headers={
-                "Authorization": "Bearer " + token, "Accept": "application/json"}))
+                "Authorization": "Bearer " + token, "Accept": "application/json"}),
+                timeout=30 if name == "tag_manager" else 15)
             results[name] = "HTTP_200"
         except HTTPError as exc:
             # Never return provider error bodies or URLs.
             results[name] = "HTTP_" + str(exc.code) if exc.code in (400, 401, 403, 404, 429, 500, 502, 503) else "HTTP_ERROR"
             exc.close()
+        except TimeoutError:
+            results[name] = "REQUEST_TIMEOUT"
+        except URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                results[name] = "REQUEST_TIMEOUT"
+            elif isinstance(exc.reason, ssl.SSLError):
+                results[name] = "TLS_ERROR"
+            else:
+                results[name] = "NETWORK_ERROR"
+        except ssl.SSLError:
+            results[name] = "TLS_ERROR"
+        except (json.JSONDecodeError, UnicodeError):
+            results[name] = "INVALID_JSON_RESPONSE"
+        except Blocked as exc:
+            results[name] = str(exc) if str(exc) in (
+                "REDIRECT_BLOCKED", "NON_200_RESPONSE", "RESPONSE_TOO_LARGE",
+                "UNEXPECTED_RESPONSE") else "BLOCKED"
         except Exception:
             results[name] = "BLOCKED_OR_UNAVAILABLE"
     return results
 
 
-def execute(client, opener=None, code_flow=get_code):
+def execute(client, opener=None, code_flow=get_code, only=None):
+    scopes = frozenset(scope for _, scope, _ in selected_checks(only))
     if opener is None:
         opener = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
-    code, verifier, redirect = code_flow(client)
-    return probe(opener, client, code, verifier, redirect)
+    code, verifier, redirect = code_flow(client, scopes)
+    return probe(opener, client, code, verifier, redirect, only)
 
 
 def receipt(results, status):
@@ -218,7 +251,9 @@ def receipt(results, status):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
+    parser.add_argument("--only", choices=[name for name, _, _ in CHECKS])
     args = parser.parse_args()
+    selected = selected_checks(args.only)
     if sys.platform != "win32" or not sys.stdin.isatty() or not sys.stdout.isatty():
         print("OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED")
         return 2
@@ -226,17 +261,20 @@ def main():
     # Exact local owner-created directory, not an arbitrary path supplied by an agent.
     data = read_private_json(root / "oauth-desktop.json")
     inspect_desktop_client(data, args.project)
-    print("One-time owner diagnostic: Analytics Admin, Tag Manager, Search Console.")
+    print("One-time owner diagnostic: " + ", ".join(name for name, _, _ in selected))
     print("No reporting data, no Ads access, no refresh token or saved access token.")
     print("This is not process isolation. The engine remains disabled for live reads and writes.")
-    if input("Type TEST READONLY to authorize the three read-only checks, or Enter to cancel: ") != "TEST READONLY":
+    if input("Type TEST READONLY to authorize the selected read-only checks, or Enter to cancel: ") != "TEST READONLY":
         print("CANCELLED")
         return 1
     checks = {}
     status = "NOT_RUN"
     try:
-        checks = execute(data["installed"])
-        status = "THREE_HTTP_200" if all(checks.get(n) == "HTTP_200" for n, _, _ in CHECKS) else "PARTIAL_OR_BLOCKED"
+        checks = execute(data["installed"], only=args.only)
+        if all(checks.get(n) == "HTTP_200" for n, _, _ in selected):
+            status = "THREE_HTTP_200" if args.only is None else "SELECTED_HTTP_200"
+        else:
+            status = "PARTIAL_OR_BLOCKED"
     except HTTPError as exc:
         exc.close()
         status = "AUTH_HTTP_ERROR"
@@ -250,7 +288,7 @@ def main():
     with path.open("x", encoding="utf-8") as f:
         json.dump(result, f, sort_keys=True)
     print(json.dumps(result, sort_keys=True), flush=True)
-    return 0 if status == "THREE_HTTP_200" else 2
+    return 0 if status in ("THREE_HTTP_200", "SELECTED_HTTP_200") else 2
 
 
 if __name__ == "__main__":

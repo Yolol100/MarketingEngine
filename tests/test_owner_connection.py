@@ -95,5 +95,35 @@ class OwnerDiagnosticTests(unittest.TestCase):
         fake = FakeOpener([grant(), HTTPError("https://invalid", 403, "private error", {}, None),
                            b"x"*(MAX_BODY+1), {}])
         r = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
-        self.assertEqual(list(r.values()), ["HTTP_403", "BLOCKED_OR_UNAVAILABLE", "HTTP_200"])
+        self.assertEqual(list(r.values()), ["HTTP_403", "RESPONSE_TOO_LARGE", "HTTP_200"])
         self.assertFalse(receipt(r, "PARTIAL_OR_BLOCKED")["live_read_released"])
+
+    def test_gtm_only_restricts_scope_and_request(self):
+        name, scope, url = CHECKS[1]
+        auth = authorization_url({"client_id":"fake"}, "http://127.0.0.1:1234/", "s", "v"*64, {scope})
+        params = parse_qs(urlsplit(auth).query)
+        self.assertEqual(params["scope"], [scope])
+        self.assertEqual(params["include_granted_scopes"], ["false"])
+        fake = FakeOpener([grant({scope}), {}])
+        self.assertEqual(probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64,
+                               "http://127.0.0.1:1234/", only=name), {name:"HTTP_200"})
+        self.assertEqual(len(fake.requests), 2)
+        self.assertEqual(fake.requests[1].full_url, url)
+        broad = FakeOpener([grant()])
+        with self.assertRaises(Blocked):
+            probe(broad, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64,
+                  "http://127.0.0.1:1234/", only=name)
+        self.assertEqual(len(broad.requests), 1)
+
+    def test_diagnostic_failure_classification_no_raw_messages(self):
+        name, scope, url = CHECKS[1]
+        for failure, expected in [(TimeoutError("private"), "REQUEST_TIMEOUT"),
+                                  (b"not json", "INVALID_JSON_RESPONSE"),
+                                  (Blocked("REDIRECT_BLOCKED"), "REDIRECT_BLOCKED")]:
+            with self.subTest(expected=expected):
+                fake = FakeOpener([grant({scope}), failure])
+                result = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64,
+                               "http://127.0.0.1:1234/", only=name)
+                self.assertEqual(result, {name:expected})
+                self.assertNotIn("private", json.dumps(result))
+                self.assertEqual(len(fake.requests), 2)
