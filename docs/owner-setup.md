@@ -51,3 +51,13 @@ After each step: keep the actual customer data outside Git, return only sanitize
 ## Offline authorization preflight (v0.4)
 
 After owner selection, use auth-preflight to check the downloaded Desktop app JSON locally, under the dedicated identity and outside Git. A local format match is not proof of ownership, enabled APIs, billing eligibility, Google consent or a read-only Ads role. The engine does not issue tokens in this release. See controller-handoff.md for commands and boundaries.
+
+## Owner-operated read-only connectivity diagnostic (review candidate)
+
+This separate, interactive one-shot diagnostic is for the account owner who has chosen the current Windows profile. It is not the MarketingEngine's operational read transport, does not override or remove STOP_ALL_READS.flag, and does not approve live execution. Same-user process isolation is not provided. Before use, review the exact checkout and confirm the account and project. From a local non-elevated interactive console, run:
+
+    .venv\Scripts\python.exe -m marketing_engine.owner_connection_test --project YOUR_PROJECT_ID
+
+The owner types TEST READONLY, selects the approved Google account and grants only analytics.readonly, tagmanager.readonly and webmasters.readonly. The PKCE S256 loopback flow uses a short-lived in-memory online access token. Unexpected scopes or a refresh token are rejected. No token is written to disk, passed to the agent, or displayed; the authorization grant itself may remain in Google and is revocable by the owner. No retries or arbitrary endpoints. The three fixed GET requests test account-level connectivity only and request limited response fields; they do not read property reports, retrieve client names for the operator, or verify actual client access. Only a sanitized create-only status receipt remains in the local profile directory. Google Ads, Analytics Data, PageSpeed and CrUX are not tested by this tool. All engine live reads and writes remain blocked; independent acceptance and explicit client mapping are still required.
+
+Official references checked 2026-11-26: https://developers.google.com/identity/protocols/oauth2/native-app ; https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/accounts/list ; https://developers.google.com/tag-platform/tag-manager/api/reference/rest/v2/accounts/list ; https://developers.google.com/webmaster-tools/v1/sites/list .

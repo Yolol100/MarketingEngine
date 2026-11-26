@@ -1,0 +1,99 @@
+import io
+import json
+import unittest
+from urllib.parse import parse_qs, urlsplit
+from urllib.error import HTTPError
+from marketing_engine.core import Blocked
+from marketing_engine.owner_connection_test import (
+    AUTH_URL, TOKEN_URL, SCOPES, CHECKS, authorization_url, challenge,
+    parse_callback, token_grant, probe, receipt, MAX_BODY,
+)
+
+class Response(io.BytesIO):
+    status = 200
+
+class FakeOpener:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+
+    def open(self, request, timeout=None):
+        self.requests.append(request)
+        result = self.replies.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return Response(result if isinstance(result, bytes) else json.dumps(result).encode())
+
+def grant(scopes=SCOPES, **extra):
+    return {"access_token": "fake-token-only-for-tests", "token_type": "Bearer",
+            "scope": " ".join(scopes), **extra}
+
+class OwnerDiagnosticTests(unittest.TestCase):
+    def test_pkce_rfc_example(self):
+        self.assertEqual(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+                         "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+
+    def test_scope_and_authorization_parameters(self):
+        url = authorization_url({"client_id": "fake"}, "http://127.0.0.1:1234/", "test", "v"*64)
+        p = urlsplit(url)
+        self.assertTrue(url.startswith(AUTH_URL+"?"))
+        q = parse_qs(p.query)
+        self.assertEqual(set(q["scope"][0].split()), SCOPES)
+        self.assertEqual(q["code_challenge_method"], ["S256"])
+        self.assertEqual(q["access_type"], ["online"])
+        self.assertEqual(q["state"], ["test"])
+        self.assertNotIn("client_secret", q)
+        self.assertNotIn("https://www.googleapis.com/auth/adwords", q["scope"][0])
+
+    def test_callback_accept(self):
+        self.assertEqual(parse_callback("/?state=correct&code=a%2Fb", "correct"), ("accepted", "a/b"))
+
+    def test_callback_denial(self):
+        self.assertEqual(parse_callback("/?error=access_denied&state=correct", "correct"), ("denied", None))
+
+    def test_invalid_callback(self):
+        for path in ("/?code=abc&state=bad", "/?state=correct&state=correct&code=abc",
+                     "/?state=correct&code=", "/other?state=correct&code=abc",
+                     "//remote/?state=correct&code=abc", "/?state=correct&code=abc%0A"):
+            with self.subTest(path=path):
+                self.assertIsNone(parse_callback(path, "correct"))
+
+    def test_token_scope_guard(self):
+        for obj in (grant({"https://www.googleapis.com/auth/adwords"}), grant(refresh_token="fake"),
+                    {"access_token":"fake-token"}, grant(token_type="Other"),
+                    grant({"https://www.googleapis.com/auth/analytics.edit"})):
+            with self.subTest(obj=obj):
+                with self.assertRaises(Blocked):
+                    token_grant(obj)
+
+    def test_full_probe_fixed_endpoints_and_redaction(self):
+        fake = FakeOpener([grant(), {"account": [{"name":"private"}]}, {}, {"siteEntry": []}])
+        r = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
+        self.assertEqual(r, {n:"HTTP_200" for n,_,_ in CHECKS})
+        self.assertEqual(fake.requests[0].full_url, TOKEN_URL)
+        self.assertEqual(fake.requests[0].get_method(), "POST")
+        self.assertEqual([x.full_url for x in fake.requests[1:]], [url for _,_,url in CHECKS])
+        self.assertTrue(all(x.get_method()=="GET" and x.data is None for x in fake.requests[1:]))
+        self.assertNotIn("private", json.dumps(receipt(r, "THREE_HTTP_200")))
+        self.assertNotIn("fake-token", json.dumps(receipt(r, "THREE_HTTP_200")))
+
+    def test_partial_grant(self):
+        name, scope, url = CHECKS[0]
+        fake = FakeOpener([grant({scope}), {}])
+        result = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
+        self.assertEqual(result[name], "HTTP_200")
+        self.assertEqual(sum(v=="NOT_GRANTED" for v in result.values()), 2)
+        self.assertEqual(len(fake.requests), 2)
+
+    def test_scope_failure_never_calls_provider(self):
+        fake = FakeOpener([grant({"https://www.googleapis.com/auth/adwords"})])
+        with self.assertRaises(Blocked):
+            probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
+        self.assertEqual(len(fake.requests), 1)
+
+    def test_http_failure_and_bounded_response(self):
+        fake = FakeOpener([grant(), HTTPError("https://invalid", 403, "private error", {}, None),
+                           b"x"*(MAX_BODY+1), {}])
+        r = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
+        self.assertEqual(list(r.values()), ["HTTP_403", "BLOCKED_OR_UNAVAILABLE", "HTTP_200"])
+        self.assertFalse(receipt(r, "PARTIAL_OR_BLOCKED")["live_read_released"])
