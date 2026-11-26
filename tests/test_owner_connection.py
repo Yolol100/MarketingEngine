@@ -127,3 +127,24 @@ class OwnerDiagnosticTests(unittest.TestCase):
                 self.assertEqual(result, {name:expected})
                 self.assertNotIn("private", json.dumps(result))
                 self.assertEqual(len(fake.requests), 2)
+
+    def test_analytics_data_common_metadata_only(self):
+        from marketing_engine.owner_connection_test import selected_checks
+        name, scope, url = selected_checks("analytics_data")[0]
+        self.assertEqual(scope, CHECKS[0][1])
+        self.assertEqual(urlsplit(url).path, "/v1beta/properties/0/metadata")
+        for data, expected in [
+            ({"name":"properties/0/metadata", "metrics":[{"apiName":"sessions"}],
+              "dimensions":[{"apiName":"date"}]}, "HTTP_200"),
+            ({"name":"properties/123/metadata","metrics":[],"dimensions":[]}, "UNEXPECTED_RESPONSE"),
+            ({}, "UNEXPECTED_RESPONSE"),
+        ]:
+            fake = FakeOpener([grant({scope}), data])
+            r = probe(fake, {"client_id":"fake","client_secret":"fake"}, "code", "v"*64,
+                      "http://127.0.0.1:1234/", only=name)
+            self.assertEqual(r, {name:expected})
+            self.assertEqual(len(fake.requests), 2)
+            self.assertEqual(fake.requests[1].full_url, url)
+            self.assertEqual(fake.requests[1].get_method(), "GET")
+            self.assertEqual(receipt(r, "SELECTED_HTTP_200")["analytics_data"], expected)
+            self.assertFalse(receipt(r, "SELECTED_HTTP_200")["provider_customer_target_verified"])

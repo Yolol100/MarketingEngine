@@ -36,7 +36,11 @@ CHECKS = (
     ("search_console", AUTH["gsc"][1],
      "https://www.googleapis.com/webmasters/v3/sites?fields=siteEntry%28permissionLevel%29"),
 )
-SCOPES = frozenset(scope for _, scope, _ in CHECKS)
+EXTRA_CHECKS = (
+    ("analytics_data", AUTH["ga4"][1],
+     "https://analyticsdata.googleapis.com/v1beta/properties/0/metadata?fields=name%2Cmetrics%28apiName%29%2Cdimensions%28apiName%29"),
+)
+SCOPES = frozenset(scope for _, scope, _ in CHECKS + EXTRA_CHECKS)
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 MAX_BODY = 256 * 1024
@@ -45,7 +49,7 @@ MAX_BODY = 256 * 1024
 def selected_checks(only=None):
     if only is None:
         return CHECKS
-    matches = tuple(c for c in CHECKS if c[0] == only)
+    matches = tuple(c for c in CHECKS + EXTRA_CHECKS if c[0] == only)
     if len(matches) != 1:
         raise Blocked("UNKNOWN_DIAGNOSTIC_CHECK")
     return matches
@@ -198,9 +202,17 @@ def probe(opener, client, code, verifier, redirect, only=None):
             results[name] = "NOT_GRANTED"
             continue
         try:
-            request_json(opener, Request(url, method="GET", headers={
+            data = request_json(opener, Request(url, method="GET", headers={
                 "Authorization": "Bearer " + token, "Accept": "application/json"}),
                 timeout=30 if name == "tag_manager" else 15)
+            if name == "analytics_data":
+                if data.get("name") != "properties/0/metadata" or not all(
+                    isinstance(data.get(k), list) and data[k] and all(
+                        isinstance(item, dict) and isinstance(item.get("apiName"), str) and item["apiName"]
+                        for item in data[k]
+                    ) for k in ("metrics", "dimensions")
+                ):
+                    raise Blocked("UNEXPECTED_RESPONSE")
             results[name] = "HTTP_200"
         except HTTPError as exc:
             # Never return provider error bodies or URLs.
@@ -242,7 +254,7 @@ def receipt(results, status):
         "utc": datetime.now(timezone.utc).isoformat(),
         "provider_checks": results, "provider_customer_target_verified": False,
         "customer_reports_read": False, "tokens_persisted": False,
-        "google_ads": "NOT_RUN", "analytics_data": "NOT_RUN", "pagespeed": "NOT_RUN", "crux": "NOT_RUN",
+        "google_ads": "NOT_RUN", "analytics_data": results.get("analytics_data", "NOT_RUN"), "pagespeed": "NOT_RUN", "crux": "NOT_RUN",
         "same_user_process_isolation": "NOT_PROVIDED",
         "independent_qa": "NOT_RUN", "live_read_released": False, "live_write_allowed": False,
     }
@@ -251,7 +263,7 @@ def receipt(results, status):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
-    parser.add_argument("--only", choices=[name for name, _, _ in CHECKS])
+    parser.add_argument("--only", choices=[name for name, _, _ in CHECKS + EXTRA_CHECKS])
     args = parser.parse_args()
     selected = selected_checks(args.only)
     if sys.platform != "win32" or not sys.stdin.isatty() or not sys.stdout.isatty():
