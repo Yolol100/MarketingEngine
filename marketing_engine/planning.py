@@ -163,9 +163,10 @@ def preview_from_file(cfg,client,operation,filename):
         raise Blocked("INVALID_PLANNING_PARAMETERS") from None
     result=plan(cfg,client,operation,params)
     return {**result.preview(),"status":"KEYWORD_OR_CHANGE_PLAN_ONLY","provider_access":"NOT_RUN",
+            "collection_command":"read-parameterized","collection_runtime":"BLOCKED_PENDING_RELEASE",
             "live_read_allowed":False,"live_write_allowed":False,"export_status":"NOT_RUN",
             "limitations":["Explicit input only; target, currency, geography, language and API rights not verified.",
                            "Forecast is an inline manual-CPC simulation, not a campaign or spend guarantee.",
-                           "Keyword results can be deduplicated or partial; ideas pagination and quotas not implemented.",
+                           "Keyword results can be deduplicated or partial; bounded ideas pagination is implemented, provider quotas unverified.",
                            "Change Event binds explicitly supplied account-local calendar dates, excludes today, and caps the preview at 28 days and 10000 rows; provider timezone, retention and full UI history are unverified.",
                            "No actor email or old/new change payload requested. Forecast currency is a conservative locally supported subset of documented conversion codes, not proof of account currency."]}

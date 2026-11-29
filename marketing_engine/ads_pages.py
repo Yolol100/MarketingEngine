@@ -3,10 +3,11 @@ import csv
 import hashlib
 import io
 import re
+from datetime import date
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 
-from .ads_report_plans import ADS_REPORTS
+from .ads_report_plans import ADS_REPORTS, CHANNEL_REPORTS
 from .core import Blocked, bounded_json_loads
 from .export_check import _read_bound
 from .report_plans import report_plan
@@ -24,6 +25,11 @@ ENUM_PATTERN=r"(?:[A-Z][A-Z0-9_]{0,79}|[0-9]{1,10})"
 OPAQUE_PATTERN=r"(?:[A-Za-z0-9_=-]{1,8192})"
 LAYOUTS={
     "customer":("",()),
+    "conversionAction":("conversionActions",("id",)),
+    "customerConversionGoal":("customerConversionGoals",("enum","enum")),
+    "campaignConversionGoal":("campaignConversionGoals",("id","enum","enum")),
+    "audience":("audiences",("id",)),
+    "experiment":("experiments",("id",)),
     "campaign":("campaigns",("id",)),
     "adGroup":("adGroups",("id",)),
     "adGroupAd":("adGroupAds",("id","id")),
@@ -42,14 +48,15 @@ LAYOUTS={
     "recommendation":("recommendations",("opaque",)),
     "asset":("assets",("id",)),
 }
-ID_FIELDS={"customer.id","campaign.id","adGroup.id","adGroupAd.ad.id",
+ID_FIELDS={"audience.id","customer.id","campaign.id","adGroup.id","adGroupAd.ad.id",
            "adGroupCriterion.criterionId","campaignCriterion.criterionId",
            "sharedCriterion.criterionId","geographicView.countryCriterionId"}
-NONNEGATIVE_INTS={"metrics.impressions","metrics.clicks","campaignBudget.amountMicros",
+NONNEGATIVE_INTS={"metrics.controlImpressions","metrics.controlClicks","metrics.impressions","metrics.clicks","campaignBudget.amountMicros",
                   "campaignBudget.totalAmountMicros","campaignBudget.referenceCount","sharedSet.memberCount"}
-BOOL_FIELDS={"customer.manager","customer.testAccount","campaignBudget.explicitlyShared"}
+BOOL_FIELDS={"customer.manager","customer.testAccount","campaignBudget.explicitlyShared","conversionAction.primaryForGoal","customerConversionGoal.biddable","campaignConversionGoal.biddable"}
 REFERENCE_FIELDS={
     "campaign.campaignBudget":"campaignBudget",
+    "campaignConversionGoal.campaign":"campaign",
     "customerAsset.asset":"asset","campaignAsset.asset":"asset",
     "campaignAsset.campaign":"campaign","adGroupAsset.asset":"asset",
     "adGroupAsset.adGroup":"adGroup","sharedCriterion.sharedSet":"sharedSet",
@@ -58,6 +65,7 @@ REFERENCE_FIELDS={
 # Field/tuple-index relationships known from the fixed resource layouts.
 BINDINGS={
     "customer":(("customer.id",-1),),
+    "audience":(("audience.id",0),),
     "campaign":(("campaign.id",0),),
     "adGroup":(("adGroup.id",0),),
     "adGroupAd":(("adGroup.id",0),("adGroupAd.ad.id",1)),
@@ -70,6 +78,7 @@ BINDINGS={
 }
 REF_BINDINGS={
     "customerAsset":(("customerAsset.asset",0),),
+    "campaignConversionGoal":(("campaignConversionGoal.campaign",0),),
     "campaignAsset":(("campaignAsset.campaign",0),("campaignAsset.asset",1)),
     "adGroupAsset":(("adGroupAsset.adGroup",0),("adGroupAsset.asset",1)),
     "sharedCriterion":(("sharedCriterion.sharedSet",0),),
@@ -157,14 +166,32 @@ def _check_identity(row,main,resource_fields,selected,target):
         # an unmatched symbolic value rather than guessing the numeric enum.
         if value is not ABSENT and (not isinstance(value,str) or value!=parts[-1]):
             raise Blocked("ADS_RESOURCE_ENUM_MISMATCH")
+    if kind in ("customerConversionGoal","campaignConversionGoal"):
+        for field,index in (("category",-2),("origin",-1)):
+            value=_get(row,kind+"."+field)
+            if value is not ABSENT and (not isinstance(value,str) or value!=parts[index]):
+                raise Blocked("ADS_RESOURCE_ENUM_MISMATCH")
+    if kind=="experiment":
+        start,end=(_get(row,"experiment."+f) for f in ("startDate","endDate"))
+        if start is not ABSENT and end is not ABSENT and isinstance(start,str) and isinstance(end,str) and start>end:
+            raise Blocked("ADS_INVALID_DATE_RANGE")
     return identity
 
 def _field_value(field,value):
+    if field in ("experiment.startDate","experiment.endDate"):
+        try:
+            if not isinstance(value,str) or date.fromisoformat(value).isoformat()!=value:
+                raise ValueError()
+        except (TypeError,ValueError):
+            raise Blocked("ADS_INVALID_DATE") from None
+        return value,False
+    if field=="segments.hour":
+        return _integer(value,0,23),False
     if field in ID_FIELDS:
         return _integer(value,1),False
     if field in NONNEGATIVE_INTS:
         return _integer(value),False
-    if field=="metrics.costMicros":
+    if field in ("metrics.costMicros","metrics.controlCostMicros"):
         return _integer(value,-2**63),False
     if field.endswith((".startHour",".endHour")):
         return _integer(value,0,23 if field.endswith(".startHour") else 24),False
@@ -181,7 +208,8 @@ def _field_value(field,value):
         raise Blocked("ADS_INVALID_FIELD_VALUE")
     if field.endswith((".status",".type",".fieldType",".primaryStatus",".matchType",
                        ".advertisingChannelType",".biddingStrategyType",".locationType",
-                       ".period",".dayOfWeek",".startMinute",".endMinute",".device")):
+                       ".period",".dayOfWeek",".startMinute",".endMinute",".device",".category",".origin",
+                       ".countingType",".scope",".approvalStatus",".reviewStatus")):
         if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}",value):
             raise Blocked("ADS_INVALID_FIELD_VALUE")
     return _safe_cell(_dimension(value))
@@ -310,7 +338,11 @@ def assemble_ads(cfg,client,operation,start,end,capture):
             if not isinstance(row,dict):
                 raise Blocked("ADS_INVALID_ROW")
             identity=_check_identity(row,main,resource_fields,selected,plan.target)
-            key=(identity,)+tuple(_dimension(_get(row,f)) for f in segments)
+            if operation in CHANNEL_REPORTS:
+                channel=_get(row,"campaign.advertisingChannelType")
+                if not isinstance(channel,str) or channel not in CHANNEL_REPORTS[operation]:
+                    raise Blocked("ADS_CHANNEL_MISMATCH")
+            key=(identity,)+tuple(_field_value(f,_get(row,f))[0] if f=="segments.hour" else _dimension(_get(row,f)) for f in segments)
             if key in seen_keys:
                 raise Blocked("ADS_DUPLICATE_ROW")
             seen_keys.add(key)

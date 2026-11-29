@@ -3,6 +3,8 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
 import hashlib
+import math
+from decimal import Decimal
 import json
 from pathlib import Path
 import re
@@ -28,12 +30,25 @@ OPERATIONS = {
     "crux.mobile": ("crux", "public_origin", False),
 }
 FIELDS = {"ads_customer_id", "ads_login_customer_id", "ga4_property_id",
-          "gtm_container_path", "gsc_property", "public_origin"}
+          "gtm_container_path", "gsc_property", "public_origin",
+          "gbp_location_id", "merchant_account_id", "youtube_channel_id", "google_cloud_project_id"}
 SLUG = re.compile(r"[a-z][a-z0-9_-]{0,39}")
 NUM = re.compile(r"[0-9]{1,20}")
 ADS_ID = re.compile(r"[0-9]{10}")
 DOMAIN = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 CANCEL = "STOP_ALL_READS.flag"
+
+
+def stop_requested(config_path):
+    """A present directory entry (including a dangling link) or denied check stops reads."""
+    try:
+        (Path(config_path).parent / CANCEL).lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
 
 
 class Blocked(Exception):
@@ -60,7 +75,10 @@ def unique_pairs(pairs):
 
 def bounded_json_loads(raw, *, parse_float=float):
     """Decode with a stable nesting limit independent of the interpreter."""
-    value = json.loads(raw, object_pairs_hook=unique_pairs, parse_float=parse_float)
+    def invalid_constant(_):
+        raise Blocked("INVALID_JSON_CONSTANT")
+    value = json.loads(raw, object_pairs_hook=unique_pairs, parse_float=parse_float,
+                       parse_constant=invalid_constant)
     stack = [iter((value,))]
     while stack:
         try:
@@ -68,6 +86,8 @@ def bounded_json_loads(raw, *, parse_float=float):
         except StopIteration:
             stack.pop()
             continue
+        if (isinstance(item,float) and not math.isfinite(item)) or (isinstance(item,Decimal) and not item.is_finite()):
+            raise Blocked("INVALID_JSON_CONSTANT")
         if isinstance(item, (dict, list)):
             if len(stack) > 128:
                 raise ValueError("JSON nesting limit")
@@ -142,8 +162,14 @@ def valid_field(key, val):
         raise Blocked("INVALID_TARGET")
     if key in ("ads_customer_id", "ads_login_customer_id"):
         ok = ADS_ID.fullmatch(val)
+    elif key == "google_cloud_project_id":
+        ok = re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", val)
     elif key == "ga4_property_id":
         ok = NUM.fullmatch(val)
+    elif key in ("gbp_location_id", "merchant_account_id"):
+        ok = re.fullmatch(r"[1-9][0-9]{0,19}", val)
+    elif key == "youtube_channel_id":
+        ok = re.fullmatch(r"UC[A-Za-z0-9_-]{22}", val)
     elif key == "gtm_container_path":
         ok = re.fullmatch(r"accounts/[0-9]{1,20}/containers/[0-9]{1,20}", val)
     elif key == "gsc_property":

@@ -8,7 +8,7 @@ STREAM_ROUTES={
     "ga4.event_create_rules":"eventCreateRules",
     "ga4.event_edit_rules":"eventEditRules",
 }
-TARGETED_REPORTS=frozenset(STREAM_ROUTES)|{"ga4.funnel","gsc.url_inspection"}
+TARGETED_REPORTS=frozenset(STREAM_ROUTES)|{"ga4.funnel","gsc.url_inspection","gbp.reviews"}
 SIMPLE_PATH=re.compile(r"/[A-Za-z0-9._~/-]*")
 EVENT=re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
 
@@ -82,6 +82,13 @@ def targeted_plan(cfg,client,operation,params,start=None,end=None):
         raise Blocked("UNSUPPORTED_TARGETED_REPORT")
     if not isinstance(params,dict):
         raise Blocked("INVALID_TARGET_PARAMETERS")
+    if operation=="gbp.reviews":
+        validate_dates(start,end,False)
+        target=_target(cfg,client,"gbp_location_id")
+        if set(params)!={"account_id"} or not isinstance(params["account_id"],str) or not re.fullmatch(r"[1-9][0-9]{0,19}",params["account_id"]):
+            raise Blocked("INVALID_GBP_ACCOUNT_ID")
+        return RequestPlan(operation,"gbp",client,target,"GET",
+            f"https://mybusiness.googleapis.com/v4/accounts/{params['account_id']}/locations/{target}/reviews?pageSize=50",None)
     if operation in STREAM_ROUTES:
         validate_dates(start,end,False)
         target=_target(cfg,client,"ga4_property_id")
@@ -113,11 +120,14 @@ def targeted_preview(cfg,client,operation,params,start=None,end=None):
         limitations.append("Explicit stream ID is structurally bound to the property, not independently verified as its web stream.")
         if operation!="ga4.enhanced_measurement":
             limitations.append("Only the selected stream's first list request; other settings and pagination remain unverified.")
+    elif operation=="gbp.reviews":
+        limitations.append("Verified owned location required. Account ID is explicit; account ownership is not independently confirmed. Review counts/ratings/reply presence only; no reviewer identities or comments are returned.")
     elif operation=="ga4.funnel":
         limitations.append("Owner-supplied event sequence and semantics; no confirmation events exist or represent a booking. User funnel, not session/event-count totals; do not sum chunks.")
     else:
         limitations.append("Inspection of Google's indexed URL state, not a live HTTP/404 test, bulk index report or proof of canonical identity.")
     return {**plan.preview(),"status":"TARGETED_PLAN_ONLY","provider_access":"NOT_RUN",
+            "collection_command":"read-parameterized","collection_runtime":"BLOCKED_PENDING_RELEASE",
             "export_status":"NOT_RUN","live_read_allowed":False,
             "target_verification":"UNVERIFIED","limitations":limitations}
 

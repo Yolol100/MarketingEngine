@@ -10,7 +10,7 @@ class ExportCoverageTests(unittest.TestCase):
         self.assertEqual(len(ids),len(set(ids)))
         self.assertEqual(r["summary"]["checklist"],47)
         self.assertEqual(r["summary"]["requirements"],len(CATALOG))
-        self.assertEqual(r["summary"]["partial_builders"]+r["summary"]["extended_plan_only"]+r["summary"]["local_inventory_only"]+r["summary"]["missing"],len(ids))
+        self.assertEqual(r["summary"]["partial_builders"]+r["summary"]["extended_plan_only"]+r["summary"]["collection_implemented_runtime_blocked"]+r["summary"]["manual_export_review_requirements"]+r["summary"]["offline_evidence_review_requirements"]+r["summary"]["local_evidence_tool_requirements"]+r["summary"]["local_inventory_only"]+r["summary"]["missing"]+r["summary"]["additional_partial_requirements"]+r["summary"]["additional_route_requirements"],len(ids))
     def test_dates_split_contiguously(self):
         self.assertEqual(windows("2025-07-28","2026-11-27"),[
             {"start":"2025-07-28","end":"2026-07-28"},
@@ -45,7 +45,8 @@ class ExportCoverageTests(unittest.TestCase):
     def test_new_plans_not_full_implementation(self):
         r=coverage("2025-07-28","2026-11-27")
         items={x["id"]:x for x in r["items"]}
-        self.assertEqual(items["ga4.events_report"]["implementation"],"EXTENDED_PLAN_ONLY")
+        self.assertEqual(items["ga4.events_report"]["implementation"],"COLLECTION_IMPLEMENTED_RUNTIME_BLOCKED")
+        self.assertEqual(items["ga4.events_report"]["collection_command"],"read-report")
         self.assertEqual(len(items["gsc.performance"]["extended_planners"]),7)
         self.assertEqual(items["ads.keyword_history"]["date_windows"],[])
         self.assertEqual(r["summary"]["verified_exports"],0)

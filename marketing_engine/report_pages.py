@@ -26,15 +26,16 @@ MAX_OUTPUT = 16 * 1024 * 1024
 REPORTS_WITH_PAGES = frozenset(GA4) | frozenset(GSC)
 NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,3})?")
 
-def _number(value):
+def _number(value, *, signed=False):
     if isinstance(value, bool) or not isinstance(value,(str,int,float)):
         raise Blocked("INVALID_REPORT_NUMBER")
     text=str(value)
-    if len(text)>80 or not NUMBER.fullmatch(text):
+    magnitude=text[1:] if signed and text.startswith("-") else text
+    if len(text)>80 or not NUMBER.fullmatch(magnitude):
         raise Blocked("INVALID_REPORT_NUMBER")
     try:
         n=Decimal(text)
-        if not n.is_finite() or n<0 or n.adjusted()>100 or n.adjusted()<-100:
+        if not n.is_finite() or (n<0 and not signed) or n.adjusted()>100 or n.adjusted()<-100:
             raise Blocked("INVALID_REPORT_NUMBER")
     except InvalidOperation:
         raise Blocked("INVALID_REPORT_NUMBER") from None
@@ -130,7 +131,7 @@ def assemble(cfg,client,operation,start,end,capture):
         limit=int(plan.body["limit"])
     else:
         dimensions=tuple(plan.body["dimensions"])
-        metrics=("clicks","impressions","ctr","position")
+        metrics=("clicks","impressions","ctr") if plan.body["type"] in ("discover","googleNews") else ("clicks","impressions","ctr","position")
         limit=plan.body["rowLimit"]
     row_count=0
     keys=set()
@@ -138,7 +139,9 @@ def assemble(cfg,client,operation,start,end,capture):
     output=bytearray()
     buf=io.StringIO(newline="")
     writer=csv.writer(buf,lineterminator="\r\n")
-    _append_csv(output,buf,writer,tuple(dimensions)+tuple(metrics))
+    revenue=operation=="ga4.revenue_daily"
+    currency=None
+    _append_csv(output,buf,writer,tuple(dimensions)+tuple(metrics)+(("report_currency",) if revenue else ()))
     expected_total=None
     terminal=False
     qualities=[]
@@ -176,12 +179,37 @@ def assemble(cfg,client,operation,start,end,capture):
             if total<row_count or len(raw_rows)!=min(limit,total-row_count):
                 raise Blocked("INCOMPLETE_REPORT_PAGE")
             qualities.append(_ga4_metadata(response))
+            if revenue:
+                metadata=response.get("metadata",{})
+                reported=metadata.get("currencyCode")
+                if reported is not None and (not isinstance(reported,str) or not re.fullmatch(r"[A-Z]{3}",reported)):
+                    raise Blocked("GA4_INVALID_REPORT_CURRENCY")
+                if raw_rows and reported is None:
+                    raise Blocked("GA4_REPORT_CURRENCY_MISSING")
+                if currency is not None and reported!=currency:
+                    raise Blocked("GA4_REPORT_CURRENCY_CHANGED")
+                currency=reported
+                restriction=metadata.get("schemaRestrictionResponse",{})
+                if not isinstance(restriction,dict) or restriction.get("activeMetricRestrictions",[])!=[]:
+                    raise Blocked("GA4_REVENUE_ACCESS_RESTRICTED")
+                if metadata.get("dataTruncationReasons"):
+                    qualities.append("LIMITATION_INDICATED")
         for raw in raw_rows:
             if not isinstance(raw,dict):
                 raise Blocked("INVALID_REPORT_ROW")
             if ga4:
                 d=tuple(_dimension(x) for x in _values(raw,"dimensionValues",len(dimensions)))
-                numbers=[_number(x) for x in _values(raw,"metricValues",len(metrics))]
+                numbers=[_number(x,signed=revenue and metric in ("purchaseRevenue","totalRevenue"))
+                         for metric,x in zip(metrics,_values(raw,"metricValues",len(metrics)))]
+                if revenue:
+                    try:
+                        day=date(int(d[0][:4]),int(d[0][4:6]),int(d[0][6:])).isoformat()
+                        if not re.fullmatch(r"[0-9]{8}",d[0]) or not start<=day<=end:
+                            raise ValueError()
+                    except ValueError:
+                        raise Blocked("REPORT_DATE_OUTSIDE_WINDOW") from None
+                    if any(not re.fullmatch(r"0|[1-9][0-9]{0,18}",x[0]) or x[1]>2**63-1 for x in numbers[:2]):
+                        raise Blocked("INVALID_ECOMMERCE_QUANTITY")
                 if operation=="ga4.ecommerce" and any(not re.fullmatch(r"0|[1-9][0-9]{0,18}",x[0]) or x[1]>2**63-1 for x in numbers):
                     raise Blocked("INVALID_ECOMMERCE_QUANTITY")
             else:
@@ -212,7 +240,7 @@ def assemble(cfg,client,operation,start,end,capture):
             if safe_key in safe_keys:
                 raise Blocked("CSV_NEUTRALIZATION_COLLISION")
             safe_keys.add(safe_key)
-            _append_csv(output,buf,writer,safe_key+tuple(x[0] for x in numbers))
+            _append_csv(output,buf,writer,safe_key+tuple(x[0] for x in numbers)+((currency,) if revenue else ()))
             row_count+=1
         terminal=(row_count==expected_total) if ga4 else (len(raw_rows)<limit)
     if not terminal:

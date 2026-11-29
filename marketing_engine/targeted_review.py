@@ -11,6 +11,7 @@ from .targeted_plans import TARGETED_REPORTS, STREAM_ROUTES, targeted_plan, EVEN
 from .report_pages import _headers, _values, _number
 
 RULE_OPS={"ga4.event_create_rules","ga4.event_edit_rules"}
+PAGED_TARGETS=RULE_OPS|{"gbp.reviews"}
 MEASUREMENT_FLAGS=("streamEnabled","scrollsEnabled","outboundClicksEnabled","siteSearchEnabled",
                    "videoEngagementEnabled","fileDownloadsEnabled","pageChangesEnabled","formInteractionsEnabled")
 ENUMS={
@@ -81,7 +82,7 @@ def page_digest(plan,token=""):
             or any(not 33<=ord(c)<=126 for c in token)
             or plan.operation not in TARGETED_REPORTS):
         raise Blocked("TARGETED_INVALID_TOKEN")
-    if token and plan.operation not in RULE_OPS:
+    if token and plan.operation not in PAGED_TARGETS:
         raise Blocked("TARGETED_UNEXPECTED_PAGINATION")
     return replace(plan,url=plan.url+"&"+urlencode({"pageToken":token})).digest if token else plan.digest
 
@@ -288,6 +289,64 @@ def _funnel_review(plan,response):
         "funnel_semantics_verified":False,"within_row_consistency":"CHECKED_NONTERMINAL_RATES_AND_ABANDONMENT_BOUNDS",
         "final_step_rate_relationship":"NOT_ASSERTED"}
 
+def _reviews(plan,pages):
+    from collections import Counter
+    from urllib.parse import urlsplit
+    prefix=urlsplit(plan.url).path.removeprefix("/v4/")+"/"
+    seen=set(); tokens=set(); token=""; terminal=False; declared=None; average=None
+    distribution=Counter(); replied=0
+    for page in pages:
+        if terminal:
+            raise Blocked("TARGETED_PAGE_AFTER_END")
+        response=_page(plan,page,token)
+        token=response.get("nextPageToken","")
+        page_digest(plan,token)
+        if token and token in tokens:
+            raise Blocked("TARGETED_REPEATED_TOKEN")
+        if token: tokens.add(token)
+        total=response.get("totalReviewCount")
+        if type(total) is not int or not 0<=total<=5000 or declared is not None and declared!=total:
+            raise Blocked("GBP_REVIEW_COUNT_MISMATCH_OR_LIMIT")
+        declared=total
+        raw_average=response.get("averageRating")
+        if raw_average is None and total==0:
+            current=None
+        elif type(raw_average) not in (int,float) or not (1<=raw_average<=5):
+            raise Blocked("GBP_INVALID_AVERAGE_RATING")
+        else:
+            current=float(raw_average)
+        if average is not None and current!=average:
+            raise Blocked("GBP_REVIEW_AVERAGE_CHANGED")
+        average=current
+        items=response.get("reviews",[] if total==0 else None)
+        if not isinstance(items,list) or len(items)>50:
+            raise Blocked("GBP_UNCONFIRMED_REVIEWS")
+        for item in items:
+            _mapping(item)
+            name=item.get("name")
+            ident=item.get("reviewId")
+            if (not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,512}",ident)
+                or name!=prefix+ident or ident in seen):
+                raise Blocked("GBP_REVIEW_IDENTITY_MISMATCH")
+            rating=item.get("starRating")
+            if not isinstance(rating,str) or rating not in ("ONE","TWO","THREE","FOUR","FIVE"):
+                raise Blocked("GBP_INVALID_REVIEW_RATING")
+            seen.add(ident); distribution[rating]+=1
+            if "reviewReply" in item:
+                reply=_mapping(item["reviewReply"])
+                if not isinstance(reply.get("comment"),str):
+                    raise Blocked("GBP_INVALID_REPLY")
+                replied+=1
+        if len(seen)>total:
+            raise Blocked("GBP_REVIEW_COUNT_MISMATCH_OR_LIMIT")
+        terminal=not token
+    if not terminal or len(seen)!=declared:
+        raise Blocked("GBP_REVIEW_CAPTURE_INCOMPLETE")
+    return {"result_scope":"REVIEW_RATINGS_AND_REPLY_COUNTS_ONLY","review_count":len(seen),
+            "provider_reported_average_rating":average,"rating_distribution":dict(distribution),
+            "reviews_with_reply":replied,"pagination_status":"RECORDED_TOTAL_MATCH",
+            "reviewer_identity_exported":False,"comments_exported":False}
+
 def review_capture(cfg,client,operation,capture,start=None,end=None):
     if (not isinstance(capture,dict) or set(capture)!={"schema_version","parameters","plan_sha256","pages"}
         or type(capture["schema_version"]) is not int or capture["schema_version"]!=1):
@@ -298,7 +357,9 @@ def review_capture(cfg,client,operation,capture,start=None,end=None):
     pages=capture["pages"]
     if not isinstance(pages,list) or not 1<=len(pages)<=100:
         raise Blocked("TARGETED_PAGE_LIMIT")
-    if operation in RULE_OPS:
+    if operation=="gbp.reviews":
+        summary=_reviews(plan,pages)
+    elif operation in RULE_OPS:
         summary=_rules(plan,pages)
     else:
         if len(pages)!=1:

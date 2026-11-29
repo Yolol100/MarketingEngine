@@ -3,10 +3,10 @@ import math
 import re
 import sys
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit, urlencode
+from urllib.parse import urlsplit, urlencode, quote, parse_qsl
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
-from .core import Blocked, MAX_RESPONSE, CANCEL, OPERATIONS, SLUG, audit, build_plan, canonical, load_config, bounded_json_loads, valid_http_url
+from .core import Blocked, MAX_RESPONSE, stop_requested, OPERATIONS, SLUG, audit, build_plan, canonical, load_config, bounded_json_loads, valid_http_url
 
 # Candidate release: no real network transport is enabled, even with a config
 # flag or a checksum. A reviewed, isolated execution release must lift this
@@ -34,20 +34,35 @@ class NoRedirect(HTTPRedirectHandler):
         raise Blocked("REDIRECT_BLOCKED")
 
 
-def get_credential(plan):
-    # Intentionally no ambient ADC, shell, environment token or refresh flow.
-    # Local operator provisions a short-lived token/limited API key in WinVault.
+def _credential(plan, purpose):
+    # The validation namespace is separate: do not reuse a read credential for
+    # a request which can disclose first-party data, even with validateOnly.
     if sys.platform != "win32":
         raise Blocked("WINDOWS_CREDENTIAL_BACKEND_REQUIRED")
+    if purpose not in ("read", "validate") or not isinstance(plan.client,str) or not SLUG.fullmatch(plan.client):
+        raise Blocked("CREDENTIAL_SCOPE_BLOCKED")
     try:
         from keyring.backends.Windows import WinVaultKeyring
-        name = "api-key" if plan.provider in ("pagespeed", "crux") else "access-token"
-        value = WinVaultKeyring().get_password(f"marketingengine-read/{plan.client}/{plan.provider}", name)
+        name = "api-key" if purpose=="read" and plan.provider in ("pagespeed", "crux") else "access-token"
+        value = WinVaultKeyring().get_password(f"marketingengine-{purpose}/{plan.client}/{plan.provider}", name)
     except Exception:
         raise Blocked("CREDENTIAL_BACKEND_UNAVAILABLE") from None
     if not isinstance(value, str) or not re.fullmatch(r"[!-~]{8,4096}", value):
         raise Blocked("CREDENTIAL_MISSING_OR_INVALID")
     return value
+
+
+def get_credential(plan):
+    return _credential(plan,"read")
+
+
+def get_validation_credential(plan):
+    from .provider_validation import VALIDATION_TRANSPORT_RELEASED, OPERATIONS as VALIDATIONS
+    if not REAL_TRANSPORT_RELEASED or not VALIDATION_TRANSPORT_RELEASED:
+        raise Blocked("VALIDATION_RUNTIME_NOT_RELEASED")
+    if plan.operation not in VALIDATIONS or plan.provider != ("ads" if plan.operation=="ads.mutation_paused" else "datamanager"):
+        raise Blocked("CREDENTIAL_SCOPE_BLOCKED")
+    return _credential(plan,"validate")
 
 
 def numeric(value):
@@ -228,12 +243,143 @@ def verify_fixed_plan(plan):
 
 def fetch(plan, credential):
     verify_fixed_plan(plan)
-    url = plan.url
-    p = urlsplit(url)
-    if p.scheme != "https" or p.netloc != HOSTS.get(plan.operation) or p.fragment:
+    return _send_verified(plan, HOSTS.get(plan.operation), credential)
+
+
+# A second, provider-specific route boundary. Fixed-plan builders remain the
+# authority for exact target and query/body content. This is not an OS sandbox.
+READ_PATHS = {
+    ("ads","googleads.googleapis.com","POST"): r"/v26/customers/[0-9]{10}(?:/googleAds:search|:generateKeyword(?:Ideas|HistoricalMetrics|ForecastMetrics))",
+    ("ga4","analyticsdata.googleapis.com","POST"): r"/v1(?:beta|alpha)/properties/[0-9]+:(?:runReport|runRealtimeReport|runFunnelReport)",
+    ("ga4","analyticsadmin.googleapis.com","GET"): r"/v1(?:beta|alpha)/properties/[0-9]+/(?:attributionSettings|bigQueryLinks|customDimensions|customMetrics|dataRetentionSettings|dataStreams(?:/[0-9]+/(?:enhancedMeasurementSettings|eventCreateRules|eventEditRules))?|googleAdsLinks|keyEvents)",
+    ("gsc","www.googleapis.com","POST"): r"/webmasters/v3/sites/[^/]+/searchAnalytics/query",
+    ("gsc","www.googleapis.com","GET"): r"/webmasters/v3/sites/[^/]+/sitemaps",
+    ("gsc","searchconsole.googleapis.com","POST"): r"/v1/urlInspection/index:inspect",
+    ("gtm","tagmanager.googleapis.com","GET"): r"/tagmanager/v2/accounts/[0-9]+/containers/[0-9]+/(?:versions:live|workspaces)",
+    ("pagespeed","www.googleapis.com","GET"): r"/pagespeedonline/v5/runPagespeed",
+    ("crux","chromeuxreport.googleapis.com","POST"): r"/v1/records:query(?:History)?Record",
+    ("gbp","businessprofileperformance.googleapis.com","GET"): r"/v1/locations/[0-9]+(?:/searchkeywords/impressions/monthly|:fetchMultiDailyMetricsTimeSeries)",
+    ("gbp","mybusinessbusinessinformation.googleapis.com","GET"): r"/v1/locations/[0-9]+",
+    ("gbp","mybusinessplaceactions.googleapis.com","GET"): r"/v1/locations/[0-9]+/placeActionLinks",
+    ("gbp","mybusiness.googleapis.com","GET"): r"/v4/accounts/[0-9]+/locations/[0-9]+/reviews",
+    ("merchant","merchantapi.googleapis.com","GET"): r"/(?:accounts/v1/accounts/[0-9]+/(?:onlineReturnPolicies|shippingSettings)|datasources/v1/accounts/[0-9]+/dataSources|products/v1/accounts/[0-9]+/products)",
+    ("merchant","merchantapi.googleapis.com","POST"): r"/reports/v1/accounts/[0-9]+/reports:search",
+    ("youtube","www.googleapis.com","GET"): r"/youtube/v3/channels",
+    ("youtube","youtubeanalytics.googleapis.com","GET"): r"/v2/reports",
+    ("cloud","cloudresourcemanager.googleapis.com","POST"): r"/v3/projects/[a-z0-9-]+:testIamPermissions",
+    ("datamanager","datamanager.googleapis.com","GET"): r"/v1/requestStatus:retrieve",
+}
+
+
+def _check_read_route(plan, expected_host=None):
+    p = urlsplit(plan.url)
+    if p.scheme != "https" or p.fragment or (expected_host is not None and p.netloc != expected_host):
         raise Blocked("ENDPOINT_BLOCKED")
     if not REAL_TRANSPORT_RELEASED:
         raise Blocked("LIVE_RUNTIME_NOT_RELEASED")
+    pattern = READ_PATHS.get((plan.provider,p.netloc,plan.method))
+    if (not pattern or not re.fullmatch(pattern,p.path) or
+        (plan.method=="GET" and plan.body is not None) or
+        (plan.method=="POST" and not isinstance(plan.body,dict))):
+        raise Blocked("READ_METHOD_BLOCKED")
+    # No caller-supplied credential query fields, including PageSpeed/CrUX.
+    try:
+        pairs=parse_qsl(p.query,keep_blank_values=True,strict_parsing=True,max_num_fields=64)
+    except ValueError:
+        raise Blocked("ENDPOINT_BLOCKED") from None
+    if any(key.casefold() in ("key","access_token","oauth_token","authorization","api_key") for key,_ in pairs):
+        raise Blocked("ENDPOINT_BLOCKED")
+    query={key:value for key,value in pairs if key!="dailyMetrics"}
+    if len(query)!=sum(key!="dailyMetrics" for key,_ in pairs):
+        raise Blocked("ENDPOINT_BLOCKED")
+    # Structural request target binding, distinct from verified provider identity.
+    target=plan.target
+    if not isinstance(target,str):
+        raise Blocked("TARGET_MISMATCH")
+    body=plan.body or {}
+    provider=plan.provider
+    if provider=="ads":
+        actual=p.path.split("/")[3].split(":",1)[0]
+    elif provider=="ga4":
+        actual=p.path.split("/")[3].split(":",1)[0]
+    elif provider=="gtm":
+        actual="/".join(p.path.split("/")[3:7])
+    elif provider=="gsc":
+        actual=body.get("siteUrl") if p.netloc=="searchconsole.googleapis.com" else p.path.split("/")[4]
+        if p.netloc=="www.googleapis.com":
+            target=quote(target,safe="")
+    elif provider=="gbp":
+        actual=p.path.split("/locations/",1)[1].split("/",1)[0].split(":",1)[0]
+    elif provider=="merchant":
+        actual=p.path.rsplit("/accounts/",1)[1].split("/",1)[0]
+    elif provider=="pagespeed":
+        actual=query.get("url"); target=target+"/"
+    elif provider=="crux":
+        actual=body.get("origin")
+    elif provider=="youtube":
+        actual=query.get("id") if p.netloc=="www.googleapis.com" else query.get("ids")
+        if p.netloc=="youtubeanalytics.googleapis.com": target="channel=="+target
+    elif provider=="cloud":
+        actual=p.path.split("/")[3].split(":",1)[0]
+    else:
+        # Data Manager status retrieval has an opaque request ID; response
+        # validation must verify the exact operating account and destination.
+        actual=target
+    if actual!=target:
+        raise Blocked("TARGET_MISMATCH")
+
+
+def _send_verified(plan, expected_host, credential, *, parse_float=float):
+    _check_read_route(plan,expected_host)
+    return _http_json(plan,credential,parse_float=parse_float)
+
+
+def _check_validation_route(plan):
+    from .provider_validation import VALIDATION_TRANSPORT_RELEASED
+    if not REAL_TRANSPORT_RELEASED or not VALIDATION_TRANSPORT_RELEASED:
+        raise Blocked("VALIDATION_RUNTIME_NOT_RELEASED")
+    endpoints={"ads.mutation_paused":("ads",f"https://googleads.googleapis.com/v26/customers/{plan.target}/campaigns:mutate"),
+               "datamanager.conversions":("datamanager","https://datamanager.googleapis.com/v1/events:ingest"),
+               "datamanager.audiences":("datamanager","https://datamanager.googleapis.com/v1/audienceMembers:ingest")}
+    if (not isinstance(plan.target,str) or not re.fullmatch(r"[0-9]{10}",plan.target)
+        or endpoints.get(plan.operation)!=(plan.provider,plan.url) or plan.method!="POST"
+        or not isinstance(plan.body,dict) or plan.body.get("validateOnly") is not True):
+        raise Blocked("VALIDATE_ONLY_REQUIRED")
+    if plan.provider=="ads":
+        body=plan.body
+        if set(body)!={"validateOnly","partialFailure","operations"} or body["partialFailure"] is not False:
+            raise Blocked("VALIDATE_ONLY_REQUIRED")
+        operations=body["operations"]
+        if not isinstance(operations,list) or len(operations)!=1 or not isinstance(operations[0],dict) or set(operations[0])!={"create"}:
+            raise Blocked("VALIDATE_ONLY_REQUIRED")
+        c=operations[0]["create"]
+        if (not isinstance(c,dict) or c.get("status")!="PAUSED" or c.get("advertisingChannelType")!="SEARCH"
+            or not isinstance(c.get("campaignBudget"),str) or not re.fullmatch(r"customers/"+plan.target+r"/campaignBudgets/[1-9][0-9]{0,19}",c["campaignBudget"])):
+            raise Blocked("VALIDATE_ONLY_REQUIRED")
+    else:
+        destinations=plan.body.get("destinations")
+        if not isinstance(destinations,list) or len(destinations)!=1 or not isinstance(destinations[0],dict):
+            raise Blocked("VALIDATE_ONLY_REQUIRED")
+        d=destinations[0]
+        if ("linkedAccount" in d or d.get("operatingAccount")!={"accountType":"GOOGLE_ADS","accountId":plan.target}):
+            raise Blocked("VALIDATE_ONLY_REQUIRED")
+
+
+def _send_validate_only(plan,credential):
+    _check_validation_route(plan)
+    return _http_json(plan,credential,validation_only=True)
+
+
+def _http_json(plan,credential,*,parse_float=float,validation_only=False):
+    # Defense in depth even if a future caller bypasses a wrapper.
+    if validation_only is True:
+        _check_validation_route(plan)
+    elif validation_only is False:
+        _check_read_route(plan)
+    else:
+        raise Blocked("READ_METHOD_BLOCKED")
+    url=plan.url
+    p=urlsplit(url)
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
     if plan.provider in ("pagespeed", "crux"):
         url += ("&" if p.query else "?") + urlencode({"key": credential})
@@ -258,7 +404,7 @@ def fetch(plan, credential):
     if len(raw) > MAX_RESPONSE:
         raise Blocked("RESPONSE_TOO_LARGE")
     try:
-        return bounded_json_loads(raw)
+        return bounded_json_loads(raw, parse_float=parse_float)
     except (ValueError, UnicodeError, RecursionError):
         raise Blocked("INVALID_PROVIDER_JSON") from None
 
@@ -268,7 +414,7 @@ def execute(config_path, client, operation, start, end, confirm, *, credentials=
     plan = build_plan(cfg, client, operation, start, end)
     if cfg["live_reads_enabled"] is not True:
         raise Blocked("LIVE_READS_DISABLED")
-    if (path.parent / CANCEL).exists():
+    if stop_requested(path):
         raise Blocked("READS_STOPPED")
     if confirm != plan.digest:
         raise Blocked("PLAN_MISMATCH")
@@ -277,9 +423,11 @@ def execute(config_path, client, operation, start, end, confirm, *, credentials=
     audit(path, plan, "READ_STARTED")
     try:
         credential = credentials(plan)
-        if (path.parent / CANCEL).exists():
+        if stop_requested(path):
             raise Blocked("READS_STOPPED")
         summary = summarize(plan, transport(plan, credential))
+        if stop_requested(path):
+            raise Blocked("READS_STOPPED")
     except Blocked:
         audit(path, plan, "READ_BLOCKED")
         raise

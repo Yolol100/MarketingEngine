@@ -1,21 +1,21 @@
 import unittest
 from marketing_engine.core import Blocked, OPERATIONS
 from marketing_engine.transport import HOSTS, REAL_TRANSPORT_RELEASED
-from marketing_engine.report_plans import REPORTS, GA4, GSC, report_plan, report_preview
+from marketing_engine.report_plans import REPORTS, GA4, GSC, EXTRA_DATED, report_plan, report_preview
 from marketing_engine.ads_report_plans import ADS_REPORTS
 
 CFG={"clients":{"example":{"ga4_property_id":"123456789","ads_customer_id":"1234567890",
-    "gsc_property":"https://example.com/","public_origin":"https://example.com"}}}
+    "gsc_property":"https://example.com/","public_origin":"https://example.com","gbp_location_id":"123","merchant_account_id":"456","youtube_channel_id":"UCabcdefghijklmnopqrstuv"}}}
 A,B="2026-10-01","2026-10-31"
 
 class ReportPlansTests(unittest.TestCase):
     def test_all_plans_outside_transport(self):
-        self.assertEqual(len(REPORTS),41)
+        self.assertEqual(len(REPORTS),81)
         self.assertFalse(REPORTS & OPERATIONS.keys())
         self.assertFalse(REPORTS & HOSTS.keys())
         self.assertFalse(REAL_TRANSPORT_RELEASED)
         for op in REPORTS:
-            p=report_plan(CFG,"example",op,*((A,B) if op in GA4 or op in GSC or (op in ADS_REPORTS and ADS_REPORTS[op][3]) else ()))
+            p=report_plan(CFG,"example",op,*((A,B) if op in GA4 or op in GSC or op in EXTRA_DATED or (op in ADS_REPORTS and ADS_REPORTS[op][3]) else ()))
             self.assertTrue(p.url.startswith("https://"))
             self.assertEqual(p.operation,op)
             self.assertEqual(len(p.digest),64)
@@ -51,7 +51,7 @@ class ReportPlansTests(unittest.TestCase):
             report_plan({"clients":{"example":{}}},"example","ga4.events_report",A,B)
     def test_preview_no_target_or_payload(self):
         r=report_preview(CFG,"example","ga4.user_acquisition",A,B)
-        self.assertEqual(r["status"],"EXTENDED_PLAN_ONLY")
+        self.assertEqual(r["status"],"FIXED_COLLECTION_ROUTE_RUNTIME_BLOCKED")
         self.assertEqual(r["export_status"],"NOT_RUN")
         self.assertFalse(r["live_read_allowed"])
         self.assertNotIn("123456789",str(r))

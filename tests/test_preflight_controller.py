@@ -12,7 +12,8 @@ from marketing_engine.controller import controller_plan, fingerprint, from_files
 CFG = {"schema_version": 1, "live_reads_enabled": False, "clients": {"example": {
     "ads_customer_id": "0000000000", "ga4_property_id": "0",
     "gtm_container_path": "accounts/0/containers/0", "gsc_property": "sc-domain:example.com",
-    "public_origin": "https://example.com"}}}
+    "public_origin": "https://example.com", "gbp_location_id":"123",
+    "merchant_account_id":"456","google_cloud_project_id":"synthetic-project","youtube_channel_id":"UCabcdefghijklmnopqrstuv"}}}
 MANIFEST = b'{"synthetic":true}'
 DIGEST = hashlib.sha256(MANIFEST).hexdigest()
 

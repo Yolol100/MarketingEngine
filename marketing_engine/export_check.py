@@ -8,7 +8,7 @@ import stat
 import zipfile
 import zlib
 from .core import Blocked, private_path, bounded_json_loads
-from .local_exports import SENSITIVE, _unsafe, _identity, _bound_path, _directory_stamp, _require_directory
+from .local_exports import SENSITIVE, _unsafe, _identity, _same_open_file, _bound_path, _directory_stamp, _require_directory
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_ROWS = 100000
@@ -16,9 +16,9 @@ MAX_COLUMNS = 256
 MAX_MEMBERS = 1000
 MAX_EXPANDED = 128 * 1024 * 1024
 
-def _read_bound(filename):
+def _read_bound(filename, *, allowed_suffixes=(".csv",".json",".zip")):
     path=private_path(filename)
-    if path.suffix.lower() not in (".csv",".json",".zip") or SENSITIVE.search(path.name):
+    if path.suffix.lower() not in allowed_suffixes or SENSITIVE.search(path.name):
         raise Blocked("UNSUPPORTED_OR_SENSITIVE_EXPORT")
     expected=path.lstat()
     if _unsafe(expected) or expected.st_size > MAX_BYTES:
@@ -27,7 +27,7 @@ def _read_bound(filename):
     flags=os.O_RDONLY | getattr(os,"O_BINARY",0) | getattr(os,"O_NOFOLLOW",0)
     with os.fdopen(os.open(path,flags),"rb") as stream:
         first=os.fstat(stream.fileno())
-        if _unsafe(first) or _identity(first)!=_identity(expected):
+        if _unsafe(first) or not _same_open_file(expected,first):
             raise Blocked("EXPORT_CHANGED")
         _bound_path(stream,path)
         _require_directory(path.parent,parent)

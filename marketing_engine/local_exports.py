@@ -25,6 +25,17 @@ def _unsafe(info):
 def _identity(info):
     return info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns,info.st_nlink
 
+def _same_open_file(expected, actual):
+    # CPython Windows stat/fstat can disagree on ctime semantics. Compare
+    # creation time across sources where both expose it; keep all same-source
+    # change checks, handle path, inode, device, size, mtime and link checks.
+    if os.name == "nt" and all(hasattr(i,"st_birthtime_ns") for i in (expected,actual)):
+        def stamp(i):
+            return i.st_dev,i.st_ino,i.st_size,i.st_mtime_ns,i.st_birthtime_ns,i.st_nlink
+        return stamp(expected)==stamp(actual)
+    return _identity(expected)==_identity(actual)
+
+
 def _bound_path(stream, path):
     # Check the final path of the actual open file handle, not just the input path.
     if os.name == "nt":
@@ -67,7 +78,7 @@ def _digest(path, expected):
     fd=os.open(path,flags)
     with os.fdopen(fd,"rb") as stream:
         first=os.fstat(stream.fileno())
-        if _unsafe(first) or _identity(first)!=_identity(expected):
+        if _unsafe(first) or not _same_open_file(expected,first):
             raise Blocked("EXPORT_CHANGED")
         _bound_path(stream,path)
         h=hashlib.sha256()

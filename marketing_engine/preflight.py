@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 from .core import Blocked, OPERATIONS, private_path, bounded_json_loads
 
 AUTH = {
+    "cloud": ("oauth", "https://www.googleapis.com/auth/cloud-platform.read-only", ("cloudresourcemanager.googleapis.com",)),
+    "datamanager": ("oauth", "https://www.googleapis.com/auth/datamanager", ("datamanager.googleapis.com",)),
     "ads": ("oauth", "https://www.googleapis.com/auth/adwords", ("googleads.googleapis.com",)),
     "ga4": ("oauth", "https://www.googleapis.com/auth/analytics.readonly",
             ("analyticsdata.googleapis.com", "analyticsadmin.googleapis.com")),
@@ -12,6 +14,10 @@ AUTH = {
     "gsc": ("oauth", "https://www.googleapis.com/auth/webmasters.readonly", ("searchconsole.googleapis.com",)),
     "pagespeed": ("restricted_api_key", None, ("pagespeedonline.googleapis.com",)),
     "crux": ("restricted_api_key", None, ("chromeuxreport.googleapis.com",)),
+    "gbp": ("oauth", "https://www.googleapis.com/auth/business.manage",
+            ("businessprofileperformance.googleapis.com","mybusinessbusinessinformation.googleapis.com","mybusinessplaceactions.googleapis.com","mybusiness.googleapis.com")),
+    "merchant": ("oauth", "https://www.googleapis.com/auth/content", ("merchantapi.googleapis.com",)),
+    "youtube": ("oauth", "https://www.googleapis.com/auth/yt-analytics.readonly", ("youtubeanalytics.googleapis.com","youtube.googleapis.com","www.googleapis.com")),
 }
 PROJECT = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 CLIENT = re.compile(r"[0-9]+-[A-Za-z0-9_-]{1,200}\.apps\.googleusercontent\.com")
@@ -84,20 +90,26 @@ def auth_plan(cfg, client, provider, oauth_path=None, expected_project=None):
         raise Blocked("UNKNOWN_PROVIDER")
     if client not in cfg["clients"]:
         raise Blocked("UNKNOWN_CLIENT")
-    if not any(p == provider and field in cfg["clients"][client] for p, field, _ in OPERATIONS.values()):
+    optional_field={"gbp":"gbp_location_id","merchant":"merchant_account_id","youtube":"youtube_channel_id","cloud":"google_cloud_project_id","datamanager":"ads_customer_id"}
+    mapping=cfg["clients"][client]
+    if not (any(p == provider and field in mapping for p, field, _ in OPERATIONS.values())
+            or optional_field.get(provider) in mapping):
         raise Blocked("TARGET_NOT_CONFIGURED")
     kind, scope, services = AUTH[provider]
     check = "NOT_RUN" if kind == "oauth" else "NOT_APPLICABLE"
     if oauth_path is not None or expected_project is not None:
         if kind != "oauth" or oauth_path is None or expected_project is None:
             raise Blocked("OAUTH_INPUT_MISMATCH")
+        if mapping.get("google_cloud_project_id") is not None and expected_project != mapping["google_cloud_project_id"]:
+            raise Blocked("GOOGLE_PROJECT_MISMATCH")
         check = inspect_desktop_client(read_private_json(oauth_path), expected_project)
     return {
         "status": "AUTH_PREPARATION_ONLY", "provider": provider, "credential_type": kind,
         "required_scope": scope, "required_api_services": list(services),
         "desktop_client_check": check,
         "oauth_flow": "OWNER_INTERACTIVE_PKCE_LOOPBACK" if kind == "oauth" else "NOT_APPLICABLE",
-        "scope_is_readonly": (provider != "ads") if kind == "oauth" else None,
+        "scope_is_readonly": (provider not in ("ads","gbp","merchant","datamanager")) if kind == "oauth" else None,
+        "additional_required_scopes": ["https://www.googleapis.com/auth/youtube.readonly"] if provider=="youtube" else [],
         "account_role_check": "NOT_RUN", "google_project_ownership": "NOT_RUN",
         "billing_check": "NOT_RUN", "credentials_issued": False, "os_isolation": "NOT_RUN",
         "provider_access": "NOT_RUN", "live_read_released": False,

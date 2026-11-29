@@ -4,10 +4,12 @@ import unittest
 from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import patch
 from marketing_engine.cli import main
-from marketing_engine.report_plans import REPORTS, GA4, GSC
+from marketing_engine.report_plans import REPORTS, GA4, GSC, EXTRA_DATED
 from marketing_engine.ads_report_plans import ADS_REPORTS
 CFG={"clients":{"example":{"ads_customer_id":"1234567890","ga4_property_id":"123456789",
-    "gsc_property":"https://example.com/","public_origin":"https://example.com"}}}
+    "gsc_property":"https://example.com/","public_origin":"https://example.com",
+    "gbp_location_id":"123456789","merchant_account_id":"123456789",
+    "youtube_channel_id":"UC"+"x"*22}}}
 class ExportCliTests(unittest.TestCase):
     def invoke(self,args):
         stream=io.StringIO()
@@ -20,7 +22,7 @@ class ExportCliTests(unittest.TestCase):
             self.assertEqual(rc,0)
             self.assertFalse(data["live_read_allowed"])
             for op in REPORTS:
-                dated=op in GA4 or op in GSC or (op in ADS_REPORTS and ADS_REPORTS[op][3])
+                dated=op in GA4 or op in GSC or op in EXTRA_DATED or (op in ADS_REPORTS and ADS_REPORTS[op][3])
                 args=["--config","private","--client","example","--operation",op]
                 rc,data=self.invoke(["export-report-plan"]+args+(["--start","2026-10-01","--end","2026-10-31"] if dated else []))
                 self.assertEqual(rc,0,op)

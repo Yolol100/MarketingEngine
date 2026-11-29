@@ -36,3 +36,7 @@ synthetic-only state directory at %LOCALAPPDATA%\Webactueel\MarketingEngine.
 The default command audits without creating or changing files. See docs/owner-setup.md.
 This option does not grant same-user process isolation or release any provider
 transport. The existing dedicated account and its directory remain untouched.
+
+## RC4 validation hardening
+
+Three separately gated provider-validation routes now prepare exact Ads/Data Manager `validateOnly` requests and process validation responses. They cannot perform live ingestion or create campaigns. Both runtime release constants remain false. See [the RC4 instructions](docs/final-candidate.md) for required private inputs, constraints and the NO-GO decision.

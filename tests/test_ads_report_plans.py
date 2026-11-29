@@ -7,7 +7,7 @@ C={"clients":{"example":{"ads_customer_id":"1234567890","ads_login_customer_id":
 A,B="2026-10-01","2026-10-31"
 class AdsReportTests(unittest.TestCase):
     def test_fixed_reads_only(self):
-        self.assertEqual(len(ADS_REPORTS),21)
+        self.assertEqual(len(ADS_REPORTS),32)
         self.assertFalse(set(ADS_REPORTS)&HOSTS.keys())
         for op,(_,_,_,dated) in ADS_REPORTS.items():
             p=ads_plan(C,"example",op,*((A,B) if dated else ()))

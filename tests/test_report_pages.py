@@ -148,7 +148,7 @@ class RecordedReportTests(unittest.TestCase):
         import os
         from marketing_engine.report_pages import _write_new_csv
         with tempfile.TemporaryDirectory() as tmp:
-            target=Path(tmp)/"review.csv"
+            target=Path(tmp).resolve()/"review.csv"
             original_open=os.open
             def fail_reopen(path,*args,**kwargs):
                 if Path(path)==target:
@@ -168,7 +168,7 @@ class RecordedReportTests(unittest.TestCase):
         from contextlib import redirect_stdout
         from marketing_engine.cli import main
         with tempfile.TemporaryDirectory() as tmp:
-            p=Path(tmp)
+            p=Path(tmp).resolve()
             c=p/"fixture.json"; target=p/"review.csv"
             c.write_text(json.dumps(capture("gsc.queries",[(0,{"rows":[gsc("fixture")]})])))
             original_open=os.open
