@@ -179,7 +179,10 @@ def request_json(opener, request, timeout=15):
         content = response.read(MAX_BODY + 1)
         if len(content) > MAX_BODY:
             raise Blocked("RESPONSE_TOO_LARGE")
-        data = json.loads(content, object_pairs_hook=unique_pairs)
+        try:
+            data = json.loads(content, object_pairs_hook=unique_pairs)
+        except (ValueError, UnicodeError, RecursionError):
+            raise Blocked("INVALID_JSON_RESPONSE") from None
         if not isinstance(data, dict) or "error" in data:
             raise Blocked("UNEXPECTED_RESPONSE")
         return data
@@ -234,7 +237,7 @@ def probe(opener, client, code, verifier, redirect, only=None):
         except Blocked as exc:
             results[name] = str(exc) if str(exc) in (
                 "REDIRECT_BLOCKED", "NON_200_RESPONSE", "RESPONSE_TOO_LARGE",
-                "UNEXPECTED_RESPONSE") else "BLOCKED"
+                "UNEXPECTED_RESPONSE", "INVALID_JSON_RESPONSE") else "BLOCKED"
         except Exception:
             results[name] = "BLOCKED_OR_UNAVAILABLE"
     return results

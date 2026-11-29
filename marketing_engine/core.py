@@ -99,6 +99,24 @@ def origin(value):
     return "https://" + p.netloc
 
 
+def valid_http_url(value):
+    # Never normalize provider identities; reject characters urlsplit silently
+    # strips and malformed percent escapes before parsing.
+    if (not isinstance(value, str) or not value.startswith(("http://", "https://"))
+            or re.search(r"[\x00-\x20\x7f-\x9f\\]", value)
+            or re.search(r"%(?![0-9a-fA-F]{2})|%(?:0[0-9a-fA-F]|1[0-9a-fA-F]|7[fF])", value)):
+        raise Blocked("INVALID_TARGET")
+    try:
+        p = urlsplit(value)
+        port = p.port
+    except ValueError:
+        raise Blocked("INVALID_TARGET") from None
+    if (not is_domain(p.hostname) or p.username is not None or p.password is not None
+            or p.netloc.endswith(":") or (port is not None and not 1 <= port <= 65535)):
+        raise Blocked("INVALID_TARGET")
+    return p
+
+
 def valid_field(key, val):
     if not isinstance(val, str):
         raise Blocked("INVALID_TARGET")
@@ -112,7 +130,10 @@ def valid_field(key, val):
         if val.startswith("sc-domain:"):
             ok = is_domain(val[10:])
         else:
-            ok = val == origin(val) + "/"
+            p = valid_http_url(val)
+            # Search Console identifies a property by the exact prefix, not a
+            # normalized public origin. It is encoded into a fixed API path.
+            ok = "?" not in val and "#" not in val and not p.query and not p.fragment
     elif key == "public_origin":
         ok = val == origin(val)
     else:
@@ -131,7 +152,7 @@ def load_config(path):
         raise Blocked("INVALID_CONFIG_FILE")
     try:
         cfg = json.loads(raw, object_pairs_hook=unique_pairs)
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):
         raise Blocked("INVALID_CONFIG_JSON") from None
     if (not isinstance(cfg, dict) or set(cfg) != {"schema_version", "live_reads_enabled", "clients"}
             or type(cfg["schema_version"]) is not int or cfg["schema_version"] != 1

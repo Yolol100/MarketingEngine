@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
-from .core import Blocked, MAX_RESPONSE, CANCEL, OPERATIONS, SLUG, audit, build_plan, canonical, load_config
+from .core import Blocked, MAX_RESPONSE, CANCEL, OPERATIONS, SLUG, audit, build_plan, canonical, load_config, unique_pairs, valid_http_url
 
 # Candidate release: no real network transport is enabled, even with a config
 # flag or a checksum. A reviewed, isolated execution release must lift this
@@ -135,10 +135,17 @@ def summarize(plan, data):
             result = data["lighthouseResult"]
             if result.get("runtimeError"):
                 raise Blocked("LIGHTHOUSE_RUNTIME_ERROR")
+            requested = result["requestedUrl"]
+            final = result["finalUrl"]
+            if requested != plan.target + "/":
+                raise Blocked("TARGET_MISMATCH")
+            valid_http_url(requested)
+            valid_http_url(final)
             score = numeric(result["categories"]["performance"]["score"])
             if not 0 <= score <= 1:
                 raise Blocked("UNEXPECTED_RESPONSE")
             return {"data_status": "DATA", "measurement": "LAB_ONLY", "performance_score": score,
+                    "target_redirected": final != requested,
                     "target_redirect_not_independently_verified": True}
         if op == "crux.mobile":
             record = data["record"]
@@ -203,8 +210,8 @@ def fetch(plan, credential):
     if len(raw) > MAX_RESPONSE:
         raise Blocked("RESPONSE_TOO_LARGE")
     try:
-        return json.loads(raw)
-    except (ValueError, UnicodeError):
+        return json.loads(raw, object_pairs_hook=unique_pairs)
+    except (ValueError, UnicodeError, RecursionError):
         raise Blocked("INVALID_PROVIDER_JSON") from None
 
 

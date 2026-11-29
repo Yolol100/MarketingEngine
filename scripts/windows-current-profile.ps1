@@ -19,18 +19,20 @@ $expected=@($id.User.Value,$system.Value,$admins.Value)
 if (@($expected|Select-Object -Unique).Count -ne 3) {throw 'INVALID_CURRENT_IDENTITY'}
 
 # Reject reparse points in the entire path. No existing parent ACL is modified.
-$p=$root
-while ($p) {
-    if (Test-Path -LiteralPath $p) {
-        $item=Get-Item -LiteralPath $p -Force
-        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'REPARSE_POINT_BLOCKED'}
-        if (-not $item.PSIsContainer) {throw 'EXPECTED_DIRECTORY'}
+function Assert-ProfilePath {
+    $p=$root
+    while ($p) {
+        if (Test-Path -LiteralPath $p) {
+            $item=Get-Item -LiteralPath $p -Force
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'REPARSE_POINT_BLOCKED'}
+            if (-not $item.PSIsContainer) {throw 'EXPECTED_DIRECTORY'}
+        }
+        $next=Split-Path -Parent $p
+        if (-not $next -or $next -eq $p) {break}
+        $p=$next
     }
-    $next=Split-Path -Parent $p
-    if (-not $next -or $next -eq $p) {break}
-    $p=$next
 }
-if (-not (Test-Path -LiteralPath $parent -PathType Container)) {throw 'REVIEW_PARENT_DIRECTORY_FIRST'}
+Assert-ProfilePath
 
 function Assert-CurrentProfileAcl {
     $acl=Get-Acl -LiteralPath $root
@@ -72,9 +74,16 @@ if ($Prepare) {
             [Security.AccessControl.AccessControlType]::Allow)
         $acl.AddAccessRule($rule)
     }
+    # Only create the missing parent. Do not modify ACLs on existing parents.
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+        [IO.Directory]::CreateDirectory($parent,$acl)|Out-Null
+    }
+    Assert-ProfilePath
+    if (Test-Path -LiteralPath $root) {throw 'EXISTING_PROFILE_REVIEW_REQUIRED_NO_OVERWRITE'}
     # The new directory is created with its explicit ACL. Never change the ACL
     # of the existing dedicated-account directory or any existing profile.
     [IO.Directory]::CreateDirectory($root,$acl)|Out-Null
+    Assert-ProfilePath
     Assert-CurrentProfileAcl
     Write-NewText $config $fixture
     Write-NewText $stop $marker

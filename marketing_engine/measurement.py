@@ -27,7 +27,7 @@ def load_trace(path):
         raise Blocked("INVALID_MEASUREMENT_TRACE")
     try:
         return json.loads(raw, object_pairs_hook=unique_pairs)
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):
         raise Blocked("INVALID_MEASUREMENT_TRACE") from None
 
 

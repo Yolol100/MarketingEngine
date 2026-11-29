@@ -163,7 +163,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(summarize(self.plan("gsc.summary"), {}), {"data_status":"NO_GSC_DATA"})
 
     def test_psi_lab_only(self):
-        data={"lighthouseResult":{"categories":{"performance":{"score":0.9}}}}
+        data={"lighthouseResult":{"requestedUrl":"https://example.com/","finalUrl":"https://example.com/","categories":{"performance":{"score":0.9}}}}
         self.assertEqual(summarize(self.plan("pagespeed.mobile"),data)["measurement"], "LAB_ONLY")
 
     def test_crux_missing_metrics_partial(self):
