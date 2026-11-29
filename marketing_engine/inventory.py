@@ -9,7 +9,7 @@ MAX_ROWS = 1001
 
 
 def rows(data, key, max_rows=MAX_ROWS):
-    values = data.get(key, [])
+    values = data.get(key)
     if not isinstance(values, list) or len(values) > max_rows or any(not isinstance(x, dict) for x in values):
         raise Blocked("UNEXPECTED_RESPONSE")
     return values
@@ -47,6 +47,8 @@ def summarize_inventory(plan, data):
         is_campaign = op == "ads.campaigns"
         key = "campaign" if is_campaign else "conversionAction"
         collection = "campaigns" if is_campaign else "conversionActions"
+        if "results" not in data:
+            return {"data_status":"PARTIAL_PAGE" if data.get("nextPageToken") else "UNCONFIRMED_EMPTY_RESPONSE","count":None}
         result_rows = rows(data, "results")
         items = [r.get(key) for r in result_rows]
         if any(not isinstance(x, dict) for x in items):
@@ -70,6 +72,8 @@ def summarize_inventory(plan, data):
         return summary
     if op in ("ga4.key_events", "ga4.ads_links"):
         key = "keyEvents" if op == "ga4.key_events" else "googleAdsLinks"
+        if key not in data:
+            return {"data_status":"PARTIAL_PAGE" if data.get("nextPageToken") else "UNCONFIRMED_EMPTY_RESPONSE","count":None}
         items = rows(data, key, 50)
         distinct_resource_names(items, "name", f"properties/{plan.target}/{key}/")
         return {"data_status": "PARTIAL_PAGE" if data.get("nextPageToken") else "DATA",
@@ -87,7 +91,9 @@ def summarize_inventory(plan, data):
                    "runtime_tag_execution": "NOT_RUN"}
         for key, label in (("tag", "tags"), ("trigger", "triggers"), ("variable", "variables"),
                            ("customTemplate", "custom_templates"), ("gtagConfig", "google_tag_configs")):
-            summary[label] = len(rows(data, key, 10000))
+            summary[label] = len(rows(data, key, 10000)) if key in data else None
+        if any(value is None for value in summary.values()):
+            summary["data_status"] = "PARTIAL_FIELD_DATA"
         return summary
     raise Blocked("UNSUPPORTED_OPERATION")
 

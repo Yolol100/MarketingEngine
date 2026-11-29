@@ -160,7 +160,8 @@ class EngineTests(unittest.TestCase):
             summarize(self.plan("gtm.workspaces"), {"workspace":[{"path":"accounts/1/containers/1/workspaces/2"}]})
 
     def test_gsc_empty_not_zero(self):
-        self.assertEqual(summarize(self.plan("gsc.summary"), {}), {"data_status":"NO_GSC_DATA"})
+        self.assertEqual(summarize(self.plan("gsc.summary"), {}), {"data_status":"UNCONFIRMED_EMPTY_RESPONSE"})
+        self.assertEqual(summarize(self.plan("gsc.summary"), {"rows":[]}), {"data_status":"NO_GSC_DATA"})
 
     def test_psi_lab_only(self):
         data={"lighthouseResult":{"requestedUrl":"https://example.com/","finalUrl":"https://example.com/","categories":{"performance":{"score":0.9}}}}

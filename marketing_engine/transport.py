@@ -73,15 +73,21 @@ def summarize(plan, data):
     if not isinstance(data, dict) or "error" in data:
         raise Blocked("UNEXPECTED_RESPONSE")
     op = plan.operation
+    if "nextPageToken" in data and not isinstance(data["nextPageToken"],str):
+        raise Blocked("UNEXPECTED_RESPONSE")
     try:
         if op in ("ads.campaigns", "ads.conversion_actions", "ga4.key_events", "ga4.ads_links", "gtm.live_version"):
             from .inventory import summarize_inventory
             return summarize_inventory(plan, data)
         if op == "ads.summary":
-            rows = data.get("results", [])
+            if "results" not in data:
+                return {"data_status": "UNCONFIRMED_EMPTY_RESPONSE"}
+            rows = data["results"]
             if not isinstance(rows, list):
                 raise Blocked("UNEXPECTED_RESPONSE")
             if not rows:
+                if data.get("nextPageToken"):
+                    raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
                 return {"data_status": "NO_DATA"}
             if len(rows) != 1 or data.get("nextPageToken"):
                 raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
@@ -89,30 +95,62 @@ def summarize(plan, data):
             if str(row["customer"]["id"]) != plan.target:
                 raise Blocked("TARGET_MISMATCH")
             m = row.get("metrics", {})
+            if not isinstance(m, dict):
+                raise Blocked("UNEXPECTED_RESPONSE")
             currency = row["customer"]["currencyCode"]
             if not re.fullmatch(r"[A-Z]{3}", currency):
                 raise Blocked("UNEXPECTED_RESPONSE")
-            return {"data_status": "DATA", "currency": currency, "impressions": integer(m.get("impressions", 0)),
-                    "clicks": integer(m.get("clicks", 0)), "cost_micros": integer(m.get("costMicros", 0)),
-                    "conversions": numeric(m.get("conversions", 0))}
+            fields = (("impressions","impressions",integer),("clicks","clicks",integer),
+                      ("costMicros","cost_micros",integer),("conversions","conversions",numeric))
+            values = {label:convert(m[key]) for key,label,convert in fields if key in m}
+            missing = [label for key,label,convert in fields if key not in m]
+            return {"data_status":"PARTIAL_FIELD_DATA" if missing else "DATA",
+                    "currency":currency, **values, "missing_metrics":missing}
         if op == "ga4.summary":
-            rows = data.get("rows", [])
+            if data.get("nextPageToken"):
+                raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+            if "rows" not in data:
+                return {"data_status": "UNCONFIRMED_EMPTY_RESPONSE"}
+            rows = data["rows"]
             if not isinstance(rows, list):
                 raise Blocked("UNEXPECTED_RESPONSE")
+            row_count=data.get("rowCount")
+            if "rowCount" in data and (type(row_count) is not int or row_count<0):
+                raise Blocked("UNEXPECTED_RESPONSE")
             if not rows:
+                if row_count not in (None,0):
+                    raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
                 return {"data_status": "NO_DATA"}
             names = [h["name"] for h in data["metricHeaders"]]
-            if names != ["sessions", "activeUsers", "keyEvents"] or len(rows) != 1 or data.get("rowCount", 1) != 1:
+            if names != ["sessions", "activeUsers", "keyEvents"] or len(rows) != 1 or data.get("rowCount") != 1:
                 raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
             values = rows[0]["metricValues"]
             if len(values) != 3:
                 raise Blocked("UNEXPECTED_RESPONSE")
+            metadata = data.get("metadata", {})
+            if not isinstance(metadata, dict):
+                raise Blocked("UNEXPECTED_RESPONSE")
+            flags = {}
+            for field, label in (("subjectToThresholding", "thresholded"),
+                                 ("dataLossFromOtherRow", "data_loss_from_other_row")):
+                if field in metadata and type(metadata[field]) is not bool:
+                    raise Blocked("UNEXPECTED_RESPONSE")
+                flags[label] = metadata.get(field)
+            sampling = metadata.get("samplingMetadatas")
+            if "samplingMetadatas" in metadata and (not isinstance(sampling, list) or
+                    any(not isinstance(item, dict) for item in sampling)):
+                raise Blocked("UNEXPECTED_RESPONSE")
+            flags["sampling_metadata_present"] = bool(sampling) if sampling is not None else None
+            quality = ("LIMITATION_INDICATED" if any(x is True for x in flags.values()) else
+                       "UNCONFIRMED" if any(x is None for x in flags.values()) else "NO_LISTED_FLAGS")
             return {"data_status": "DATA", "sessions": integer(values[0]["value"]),
                     "active_users": integer(values[1]["value"]), "key_events": numeric(values[2]["value"]),
-                    "thresholded": data.get("metadata", {}).get("subjectToThresholding") is True}
+                    **flags, "report_quality": quality}
         if op in ("ga4.streams", "gtm.workspaces"):
             key = "dataStreams" if op == "ga4.streams" else "workspace"
-            rows = data.get(key, [])
+            if key not in data:
+                return {"data_status":"PARTIAL_PAGE" if data.get("nextPageToken") else "UNCONFIRMED_EMPTY_RESPONSE", "count":None}
+            rows = data[key]
             if not isinstance(rows, list):
                 raise Blocked("UNEXPECTED_RESPONSE")
             prefix = f"properties/{plan.target}/dataStreams/" if op == "ga4.streams" else plan.target + "/workspaces/"
@@ -121,7 +159,11 @@ def summarize(plan, data):
                 raise Blocked("TARGET_MISMATCH")
             return {"data_status": "PARTIAL_PAGE" if data.get("nextPageToken") else "DATA", "count": len(rows)}
         if op == "gsc.summary":
-            rows = data.get("rows", [])
+            if data.get("nextPageToken"):
+                raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+            if "rows" not in data:
+                return {"data_status": "UNCONFIRMED_EMPTY_RESPONSE"}
+            rows = data["rows"]
             if not isinstance(rows, list):
                 raise Blocked("UNEXPECTED_RESPONSE")
             if not rows:
@@ -129,7 +171,12 @@ def summarize(plan, data):
             if len(rows) != 1:
                 raise Blocked("UNEXPECTED_RESPONSE")
             row = rows[0]
-            return {"data_status": "DATA", **{k: numeric(row[k]) for k in ("clicks", "impressions", "ctr", "position")}}
+            if not isinstance(row, dict) or ("keys" in row and row["keys"] != []):
+                raise Blocked("UNEXPECTED_RESPONSE")
+            metrics = {k: numeric(row[k]) for k in ("clicks", "impressions", "ctr", "position")}
+            if any(metrics[k] < 0 for k in ("clicks", "impressions", "position")) or not 0 <= metrics["ctr"] <= 1:
+                raise Blocked("UNEXPECTED_RESPONSE")
+            return {"data_status": "DATA", **metrics}
         if op == "pagespeed.mobile":
             result = data["lighthouseResult"]
             if result.get("runtimeError"):
@@ -143,9 +190,11 @@ def summarize(plan, data):
             score = numeric(result["categories"]["performance"]["score"])
             if not 0 <= score <= 1:
                 raise Blocked("UNEXPECTED_RESPONSE")
+            if final != requested:
+                return {"data_status": "UNVERIFIED_REDIRECT_TARGET", "measurement": "LAB_ONLY",
+                        "target_redirected": True, "target_redirect_not_independently_verified": True}
             return {"data_status": "DATA", "measurement": "LAB_ONLY", "performance_score": score,
-                    "target_redirected": final != requested,
-                    "target_redirect_not_independently_verified": True}
+                    "target_redirected": False, "target_redirect_not_independently_verified": False}
         if op == "crux.mobile":
             record = data["record"]
             if record["key"].get("origin") != plan.target or record["key"].get("formFactor") != "PHONE":

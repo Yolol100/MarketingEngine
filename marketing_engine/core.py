@@ -58,9 +58,9 @@ def unique_pairs(pairs):
     return result
 
 
-def bounded_json_loads(raw):
+def bounded_json_loads(raw, *, parse_float=float):
     """Decode with a stable nesting limit independent of the interpreter."""
-    value = json.loads(raw, object_pairs_hook=unique_pairs)
+    value = json.loads(raw, object_pairs_hook=unique_pairs, parse_float=parse_float)
     stack = [iter((value,))]
     while stack:
         try:
