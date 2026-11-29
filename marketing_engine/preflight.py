@@ -1,9 +1,8 @@
 """Offline provider-auth preparation. No login, token retrieval or credential storage."""
-import json
 import re
 from urllib.parse import urlsplit
 
-from .core import Blocked, OPERATIONS, private_path, unique_pairs
+from .core import Blocked, OPERATIONS, private_path, bounded_json_loads
 
 AUTH = {
     "ads": ("oauth", "https://www.googleapis.com/auth/adwords", ("googleads.googleapis.com",)),
@@ -32,7 +31,7 @@ def read_private_bytes(path, limit=MAX_INPUT):
 
 def read_private_json(path, limit=MAX_INPUT):
     try:
-        return json.loads(read_private_bytes(path, limit), object_pairs_hook=unique_pairs)
+        return bounded_json_loads(read_private_bytes(path, limit))
     except (ValueError, UnicodeError, RecursionError):
         raise Blocked("PRIVATE_JSON_INVALID") from None
 

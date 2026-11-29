@@ -13,8 +13,13 @@ from .controller import fingerprint, from_files
 from . import __version__
 
 
+class JsonArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Blocked("INVALID_ARGUMENTS")
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="me-cli")
+    parser = JsonArgumentParser(prog="me-cli")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("capabilities")
     commands.add_parser("doctor")
@@ -47,8 +52,8 @@ def main(argv=None):
         p.add_argument("--end")
         if command == "read":
             p.add_argument("--confirm-plan", required=True)
-    a = parser.parse_args(argv)
     try:
+        a = parser.parse_args(argv)
         if a.command == "capabilities":
             result = {"version": __version__, "status": "CANDIDATE",
                       "operations": sorted(OPERATIONS), "production": "BLOCKED",

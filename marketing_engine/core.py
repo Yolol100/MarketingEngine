@@ -58,6 +58,23 @@ def unique_pairs(pairs):
     return result
 
 
+def bounded_json_loads(raw):
+    """Decode with a stable nesting limit independent of the interpreter."""
+    value = json.loads(raw, object_pairs_hook=unique_pairs)
+    stack = [iter((value,))]
+    while stack:
+        try:
+            item = next(stack[-1])
+        except StopIteration:
+            stack.pop()
+            continue
+        if isinstance(item, (dict, list)):
+            if len(stack) > 128:
+                raise ValueError("JSON nesting limit")
+            stack.append(iter(item.values() if isinstance(item, dict) else item))
+    return value
+
+
 def private_path(path, *, must_exist=True):
     original = Path(path).expanduser().absolute()
     # Reject symlinks and Windows reparse points anywhere in the existing path.
@@ -151,7 +168,7 @@ def load_config(path):
     if len(raw) > MAX_CONFIG:
         raise Blocked("INVALID_CONFIG_FILE")
     try:
-        cfg = json.loads(raw, object_pairs_hook=unique_pairs)
+        cfg = bounded_json_loads(raw)
     except (ValueError, UnicodeError, RecursionError):
         raise Blocked("INVALID_CONFIG_JSON") from None
     if (not isinstance(cfg, dict) or set(cfg) != {"schema_version", "live_reads_enabled", "clients"}

@@ -23,7 +23,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
-from .core import Blocked, private_path, unique_pairs
+from .core import Blocked, private_path, bounded_json_loads
 from .preflight import AUTH, inspect_desktop_client, read_private_json
 from .transport import NoRedirect
 
@@ -180,7 +180,7 @@ def request_json(opener, request, timeout=15):
         if len(content) > MAX_BODY:
             raise Blocked("RESPONSE_TOO_LARGE")
         try:
-            data = json.loads(content, object_pairs_hook=unique_pairs)
+            data = bounded_json_loads(content)
         except (ValueError, UnicodeError, RecursionError):
             raise Blocked("INVALID_JSON_RESPONSE") from None
         if not isinstance(data, dict) or "error" in data:
@@ -263,6 +263,31 @@ def receipt(results, status):
     }
 
 
+def non_elevated_windows():
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        advapi.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+        advapi.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+        token = wintypes.HANDLE()
+        if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 8, ctypes.byref(token)):
+            return False
+        try:
+            elevated, size = wintypes.DWORD(), wintypes.DWORD()
+            ok = advapi.GetTokenInformation(token, 20, ctypes.byref(elevated), ctypes.sizeof(elevated), ctypes.byref(size))
+            return bool(ok and size.value == ctypes.sizeof(elevated) and elevated.value == 0)
+        finally:
+            kernel.CloseHandle(token)
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
@@ -271,6 +296,9 @@ def main():
     selected = selected_checks(args.only)
     if sys.platform != "win32" or not sys.stdin.isatty() or not sys.stdout.isatty():
         print("OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED")
+        return 2
+    if not non_elevated_windows():
+        print("OWNER_NON_ELEVATED_WINDOWS_REQUIRED")
         return 2
     root = private_path(Path(os.environ["LOCALAPPDATA"]) / "Webactueel" / "MarketingEngine")
     # Exact local owner-created directory, not an arbitrary path supplied by an agent.

@@ -1,5 +1,4 @@
 """No arbitrary endpoint, no redirects, no writes, no automatic retries."""
-import json
 import math
 import re
 import sys
@@ -7,7 +6,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
-from .core import Blocked, MAX_RESPONSE, CANCEL, OPERATIONS, SLUG, audit, build_plan, canonical, load_config, unique_pairs, valid_http_url
+from .core import Blocked, MAX_RESPONSE, CANCEL, OPERATIONS, SLUG, audit, build_plan, canonical, load_config, bounded_json_loads, valid_http_url
 
 # Candidate release: no real network transport is enabled, even with a config
 # flag or a checksum. A reviewed, isolated execution release must lift this
@@ -210,7 +209,7 @@ def fetch(plan, credential):
     if len(raw) > MAX_RESPONSE:
         raise Blocked("RESPONSE_TOO_LARGE")
     try:
-        return json.loads(raw, object_pairs_hook=unique_pairs)
+        return bounded_json_loads(raw)
     except (ValueError, UnicodeError, RecursionError):
         raise Blocked("INVALID_PROVIDER_JSON") from None
 

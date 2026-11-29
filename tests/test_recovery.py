@@ -60,6 +60,25 @@ class RecoveryTests(unittest.TestCase):
                 with self.assertRaisesRegex(Blocked,code):
                     fetch(self.psi,"synthetic-test-key")
 
+    def test_argument_errors_json_only(self):
+        for args in ([], ["invalid-private-argument"], ["plan"], ["auth-preflight", "--config", "example.json", "--client", "example", "--provider", "invalid-private-argument"]):
+            result=subprocess.run([sys.executable,"-m","marketing_engine",*args],capture_output=True,text=True)
+            self.assertEqual(result.returncode,2)
+            self.assertEqual(json.loads(result.stdout),{"status":"BLOCKED","code":"INVALID_ARGUMENTS","live_write_allowed":False})
+            self.assertEqual(result.stderr,"")
+
+    def test_elevated_owner_blocked_before_profile_access(self):
+        from marketing_engine import owner_connection_test as owner
+        with patch.object(sys,"platform","win32"), patch.object(sys,"argv",["owner","--project","example-project"]), patch.object(sys.stdin,"isatty",return_value=True), patch.object(sys.stdout,"isatty",return_value=True), patch.object(owner,"non_elevated_windows",return_value=False,create=True), patch.object(owner,"private_path",side_effect=AssertionError("profile touched")), patch.object(owner,"execute",side_effect=AssertionError("network touched")):
+            self.assertEqual(owner.main(),2)
+
+    def test_stable_json_depth_limit(self):
+        from marketing_engine.core import bounded_json_loads
+        self.assertEqual(bounded_json_loads(b'{"text":"[{}]"}'),{"text":"[{}]"})
+        self.assertIsInstance(bounded_json_loads("["*128+"0"+"]"*128),list)
+        with self.assertRaises(ValueError):
+            bounded_json_loads("["*129+"0"+"]"*129)
+
     def psi_data(self, requested="https://example.com/", final="https://example.com/"):
         return {"lighthouseResult":{"requestedUrl":requested,"finalUrl":final,"categories":{"performance":{"score":0.9}}}}
 
