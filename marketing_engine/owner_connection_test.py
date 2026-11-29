@@ -1,6 +1,6 @@
 """Owner-operated one-shot diagnostic, not a released engine transport.
 
-No persistent tokens, no refresh grant, no customer report, no Ads or writes.
+No persistent tokens, no refresh-token exchange, no customer report, no Ads or writes.
 Only run in the owner's interactive terminal with a reviewed code checkout.
 The engine's STOP_ALL_READS.flag and real-transport gate remain untouched.
 """
@@ -158,8 +158,11 @@ def get_code(client, scopes=SCOPES):
 
 
 def token_grant(data, scopes=SCOPES):
-    if not isinstance(data, dict) or "error" in data or "refresh_token" in data:
+    if not isinstance(data, dict) or "error" in data:
         raise Blocked("UNEXPECTED_TOKEN_RESPONSE")
+    # Desktop grants can include a refresh token. Never retain or use it.
+    data.pop("refresh_token", None)
+    data.pop("refresh_token_expires_in", None)
     token = data.get("access_token")
     scope = data.get("scope")
     if not isinstance(token, str) or not re.fullmatch(r"[!-~]{8,4096}", token):
@@ -199,6 +202,7 @@ def probe(opener, client, code, verifier, redirect, only=None):
     reply = request_json(opener, Request(TOKEN_URL, data=body, method="POST",
                          headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}))
     token, granted = token_grant(reply, scopes)
+    del reply
     results = {}
     for name, scope, url in checks:
         if scope not in granted:
@@ -305,7 +309,7 @@ def main():
     data = read_private_json(root / "oauth-desktop.json")
     inspect_desktop_client(data, args.project)
     print("One-time owner diagnostic: " + ", ".join(name for name, _, _ in selected))
-    print("No reporting data, no Ads access, no refresh token or saved access token.")
+    print("No reporting data, no Ads access, no stored tokens or refresh-token exchange.")
     print("This is not process isolation. The engine remains disabled for live reads and writes.")
     if input("Type TEST READONLY to authorize the selected read-only checks, or Enter to cancel: ") != "TEST READONLY":
         print("CANCELLED")

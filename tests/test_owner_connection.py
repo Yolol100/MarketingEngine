@@ -59,12 +59,28 @@ class OwnerDiagnosticTests(unittest.TestCase):
                 self.assertIsNone(parse_callback(path, "correct"))
 
     def test_token_scope_guard(self):
-        for obj in (grant({"https://www.googleapis.com/auth/adwords"}), grant(refresh_token="fake"),
+        for obj in (grant({"https://www.googleapis.com/auth/adwords"}),
                     {"access_token":"fake-token"}, grant(token_type="Other"),
                     grant({"https://www.googleapis.com/auth/analytics.edit"})):
             with self.subTest(obj=obj):
                 with self.assertRaises(Blocked):
                     token_grant(obj)
+
+    def test_desktop_refresh_token_discarded(self):
+        data = grant(refresh_token="synthetic-discarded-refresh", refresh_token_expires_in=3600)
+        token, scopes = token_grant(data)
+        self.assertEqual(token, "fake-token-only-for-tests")
+        self.assertEqual(scopes, SCOPES)
+        self.assertNotIn("refresh_token", data)
+        self.assertNotIn("refresh_token_expires_in", data)
+        fake = FakeOpener([grant(refresh_token="synthetic-discarded-refresh"), {}, {}, {}])
+        result = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
+        self.assertEqual(result, {n:"HTTP_200" for n,_,_ in CHECKS})
+        self.assertEqual(len(fake.requests), 4)
+        self.assertNotIn("synthetic-discarded-refresh", repr([(r.data, r.headers) for r in fake.requests]))
+        self.assertNotIn("synthetic-discarded-refresh", json.dumps(receipt(result, "THREE_HTTP_200")))
+        with self.assertRaises(Blocked):
+            token_grant(grant({"https://www.googleapis.com/auth/adwords"}, refresh_token="fake"))
 
     def test_full_probe_fixed_endpoints_and_redaction(self):
         fake = FakeOpener([grant(), {"account": [{"name":"private"}]}, {}, {"siteEntry": []}])

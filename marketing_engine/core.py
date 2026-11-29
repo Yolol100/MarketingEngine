@@ -76,7 +76,10 @@ def bounded_json_loads(raw):
 
 
 def private_path(path, *, must_exist=True):
-    original = Path(path).expanduser().absolute()
+    try:
+        original = Path(path).expanduser().absolute()
+    except (RuntimeError, OSError):
+        raise Blocked("PRIVATE_PATH_UNAVAILABLE") from None
     # Reject symlinks and Windows reparse points anywhere in the existing path.
     # This is defense in depth, not an ACL or race-free filesystem sandbox.
     for candidate in (original, *original.parents):
