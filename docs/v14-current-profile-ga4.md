@@ -319,6 +319,7 @@ owner-controlled prerequisites. No key, API, IAM binding, OAuth grant,
 live transport or stop transition is created by this code change.
 
 HSM P-256 key versions are currently priced at USD 2.50/month per active
-version for the first 2,000 active versions, plus USD 0.03 per 10,000
-cryptographic operations. Confirm current pricing and billing treatment
-before provisioning.
+version for the first 2,000 active versions. The published USD 0.03 per
+10,000 operations rate on the Cloud KMS price table applies to KMS
+Encrypt/Decrypt operations; it is not listed as an HSM signing fee.
+Confirm current pricing and billing treatment before provisioning.
