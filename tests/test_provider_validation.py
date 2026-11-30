@@ -103,13 +103,27 @@ class ProviderValidationTests(unittest.TestCase):
 
     def test_stop_after_response(self):
         from marketing_engine.core import build_plan
-        from datetime import date
+        # Fixed historical date: this test exercises the stop gate, not the clock.
         with tempfile.TemporaryDirectory() as tmp:
-            p=Path(tmp)/'config.json';p.write_text(json.dumps(CFG));day=date.today().isoformat();plan=build_plan(CFG,'example','ads.summary',day,day)
+            p=Path(tmp)/'config.json';p.write_text(json.dumps(CFG));day='2025-01-01';plan=build_plan(CFG,'example','ads.summary',day,day)
             def response(plan,credential):
                 (p.parent/CANCEL).touch(); return {'results':[]}
             with self.assertRaisesRegex(Blocked,'READS_STOPPED'):
                 transport.execute(p,'example','ads.summary',day,day,plan.digest,credentials=lambda p:'synthetic',transport=response)
+
+    def test_date_range_uses_utc_boundary(self):
+        from marketing_engine import core
+        # UTC is still Nov 29 while UTC+07:00 has already reached Nov 30.
+        instant=datetime(2026,11,29,23,30,tzinfo=timezone.utc)
+        local_day=instant.astimezone(timezone(timedelta(hours=7))).date().isoformat()
+        utc_day=instant.date().isoformat()
+        self.assertNotEqual(local_day,utc_day)
+        with patch.object(core,'datetime') as clock:
+            clock.now.return_value=instant
+            core.validate_dates(utc_day,utc_day,True)
+            clock.now.assert_called_once_with(timezone.utc)
+            with self.assertRaisesRegex(Blocked,'INVALID_DATE_RANGE'):
+                core.validate_dates(local_day,local_day,True)
 
     def test_all_fixed_report_post_paths_still_permitted(self):
         from test_report_collect import CFG as REPORT_CFG,A,B
