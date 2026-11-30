@@ -50,13 +50,17 @@ function Assert-Acl([string]$Path,[bool]$Directory) {
 Assert-Acl $Root $true
 $names=@('clients.json','ga4-pilot.json','oauth-desktop.json')
 if (-not $PreparedOnly) {$names+=@('ga4-release.json')}
-foreach ($name in @('STOP_ALL_READS.flag','ga4-pilot.attempted','ga4-pilot.consumed')) {
+foreach ($name in @('STOP_ALL_READS.flag','ga4-pilot.attempted','ga4-pilot.consumed','ga4-pilot.report-started','ga4-owner-pilot-scope.json')) {
     # Get-Item -Force detects present entries including links; any error other than
     # not found fails closed.
     try {
         $null=Get-Item -LiteralPath (Join-Path $Root $name) -Force -ErrorAction Stop
         $names+=@($name)
     } catch [System.Management.Automation.ItemNotFoundException] {}
+}
+# Risk acceptance files are private inputs too; reject link/ACL anomalies.
+foreach ($item in @(Get-ChildItem -LiteralPath $Root -Force -Filter 'ga4-same-user-risk-acceptance-*.json')) {
+    if ($item.Name -match '^ga4-same-user-risk-acceptance-[0-9]{8}\.json$') {$names+=@($item.Name)}
 }
 foreach ($name in $names) {Assert-Acl (Join-Path $Root $name) $false}
 Write-Output 'GA4_PRIVATE_ACL_PASS'

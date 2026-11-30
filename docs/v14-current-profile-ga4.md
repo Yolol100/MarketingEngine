@@ -204,3 +204,23 @@ may approve the operation and accept same-user risk; the owner cannot
 manufacture independent QA or Google identity evidence. The separate human
 signing-key requirement remains in the disabled legacy --run route until
 that reviewed migration is complete. No activation is implemented here.
+
+## Owner-operated offline pilot candidate (Python 3.14.10)
+
+The separate scripts/ga4_owner_pilot_launcher.py --check path uses the
+pinned public GitHub source and CI checks, without a Codex/reviewer
+signature prerequisite. It labels review NOT_REQUIRED_OWNER_POLICY,
+not an independent security review. The private scope binding references
+the owner's risk-acceptance record by SHA-256 and binds the exact
+GA4 plan, local config and OAuth document. It is NOT an authorization.
+A fresh interactive challenge binds exact candidate, scope, QA and
+runtime; the offline reservation primitive persists the attempt and
+one-time lease while the global stop is still present. It never removes
+the stop. An operator stop remains effective and is restored on ordinary
+exit; crash/replay requires a new expressly authorized recovery decision.
+A report claim is also create-only. No provider operation is wired into
+this candidate and no live flags are changed. A separate actual launch
+decision requires patched OpenSSL runtime, authoritative Google
+project/client and principal binding, and final owner consent. Existing
+signed legacy route remains disabled. Same-user process isolation is not
+provided. Neither a local PASS record nor risk acceptance is a release.

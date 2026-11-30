@@ -267,7 +267,7 @@ class PublicGithub:
         return value
 
 
-def inspect(commit, root=ROOT, *, api=None):
+def inspect(commit, root=ROOT, *, api=None, require_review=True):
     """Inspect independent evidence even when one individual gate is blocked."""
     commit_id(commit)
     api = PublicGithub() if api is None else api
@@ -314,7 +314,13 @@ def inspect(commit, root=ROOT, *, api=None):
         jobs = api.get("/actions/runs/" + str(run["id"]) + "/jobs?per_page=10")
         return check_jobs(jobs, detail, commit)
     ci_data = part("ci", ci)
-    review_data = part("code_review", lambda: check_review(api.get("/issues/comments/" + str(SUMMARY_ID)), commit))
+    if require_review:
+        review_data = part("code_review", lambda: check_review(api.get("/issues/comments/" + str(SUMMARY_ID)), commit))
+    else:
+        # Explicit owner-operated preparation policy, not independent review.
+        report["review_policy"] = "OWNER_CI_ONLY"
+        report["code_review"] = "NOT_REQUIRED_OWNER_POLICY"
+        review_data = {"status": "NOT_REQUIRED_OWNER_POLICY"}
     part("pr_after", pr_check)
     for name, detail in (("source", source_data), ("ci", ci_data), ("review", review_data)):
         if detail is not None:
