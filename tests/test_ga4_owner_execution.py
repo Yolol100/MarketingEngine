@@ -44,8 +44,8 @@ def fixture():
               "runtime_sha256": RUNTIME, "project_id": POLICY["project_id"],
               "project_number": "123456", "subject_sha256": g.subject_digest(SUBJECT),
               "project_evidence_sha256": "8"*64, "principal_evidence_sha256": "9"*64,
-              "property_role_evidence_sha256": "a"*64, "runtime_acceptance_sha256": "b"*64,
-              "live_risk_acceptance_sha256": "c"*64,
+              "property_role_evidence_sha256": "a"*64, "hsm_key_evidence_sha256": "d"*64,
+              "runtime_acceptance_sha256": "b"*64, "live_risk_acceptance_sha256": "c"*64,
               "issued_at": now, "expires_at": now+1200, "max_reports": 1}
     for name in ("scope_sha256", "binding_sha256", "risk_sha256",
                  "config_sha256", "oauth_document_sha256"):
@@ -99,8 +99,8 @@ class OwnerExecutionBoundaryTests(unittest.TestCase):
                       "binding_sha256", "risk_sha256", "config_sha256",
                       "oauth_document_sha256", "project_id", "project_number",
                       "project_evidence_sha256", "principal_evidence_sha256",
-                      "property_role_evidence_sha256", "runtime_acceptance_sha256",
-                      "live_risk_acceptance_sha256", "max_reports"):
+                      "property_role_evidence_sha256", "hsm_key_evidence_sha256",
+                      "runtime_acceptance_sha256", "live_risk_acceptance_sha256", "max_reports"):
             mutated = dict(a, **{field: "wrong"})
             with self.subTest(field=field), self.assertRaises(Blocked):
                 x.validate_acceptance(mutated, COMMIT, evidence, ctx, RUNTIME)
