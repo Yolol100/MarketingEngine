@@ -20,6 +20,25 @@ This build has no mutations, approval signer, live browser automation, test-orde
 
 No quota or availability guarantees. GSC summaries are subject to reporting limitations; GA4 has latency/thresholding; PSI is a lab observation, not field proof; CrUX can have missing field data. Date ranges are bounded to 366 days by this client, not a claim about provider retention.
 
+## Local offline watchdog
+
+From a reviewed checkout, using the existing private synthetic profile, run:
+
+    python -m marketing_engine watchdog-check --config <private-config>
+
+It checks both hard-disabled transport flags, the disabled config setting,
+observed regular stop marker, and the existing bounded quiescent audit
+snapshot. Exit 0 means no drift observed; exit 2 means attention is required
+(e.g. missing or unsafe stop marker, changed flags, unavailable local state,
+unpaired audit events or recorded failures). It does not create or repair
+anything, read secrets, call providers or deliver alerts. Missing audit data
+and old completed audit events do not establish scheduler liveness. A historic
+failure stays visible until independently reconciled; do not delete or reset
+an audit to obtain a green result. The observation is not atomic or proof of
+OS isolation. A separately authorized scheduler and alert channel must be
+installed and tested before claiming monitoring. No automatic campaign pause
+or actual spend monitoring is implemented by this command.
+
 ## Current-profile offline mode
 
 For current-user development, use scripts/windows-current-profile.ps1 and the
