@@ -50,7 +50,7 @@ function Assert-Acl([string]$Path,[bool]$Directory) {
 Assert-Acl $Root $true
 $names=@('clients.json','ga4-pilot.json','oauth-desktop.json')
 if (-not $PreparedOnly) {$names+=@('ga4-release.json')}
-foreach ($name in @('STOP_ALL_READS.flag','ga4-pilot.attempted','ga4-pilot.consumed','ga4-pilot.report-started','ga4-owner-pilot-scope.json')) {
+foreach ($name in @('STOP_ALL_READS.flag','ga4-pilot.attempted','ga4-pilot.consumed','ga4-pilot.report-started','ga4-owner-pilot-scope.json','ga4-owner-technical-acceptance.json','ga4-owner-evidence-project.json','ga4-owner-evidence-principal.json','ga4-owner-evidence-property.json','ga4-owner-evidence-runtime.json','ga4-owner-evidence-live-risk.json')) {
     # Get-Item -Force detects present entries including links; any error other than
     # not found fails closed.
     try {

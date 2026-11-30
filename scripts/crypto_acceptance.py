@@ -81,6 +81,7 @@ def main():
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_approval_bridge.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_release_guard.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_execution.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_acceptance.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_pilot.py'),
         ])
         count = run_suite(suite)

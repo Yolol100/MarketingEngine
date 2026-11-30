@@ -275,3 +275,30 @@ owner-only code QA, not an independent review and not a live release.
 It does not provision the missing technical acceptance source, establish
 Google project/client/principal/property roles, remove the global stop,
 or enable OAuth/provider transport.
+
+## Owner-signed live technical acceptance
+
+The live single-report route accepts only a canonical, Ed25519-signed
+owner envelope, verified against OWNER_ACCEPTANCE_PUBLIC_KEY pinned in
+source. The private signing key is never generated, imported, or stored by
+MarketingEngine. The owner controls it outside this process (for example
+in the designated HSM). No key from the envelope, environment, local
+profile or CLI is trusted.
+
+Five separately protected owner-observation documents bind the Google
+Cloud project/OAuth client, verified stable Google subject, read-only GA4
+property role, exact live runtime/security disposition, and explicit
+same-user/live-risk decision. Every document has a source-artifact SHA-256,
+observation time, exact claims and is itself SHA-256-bound into the signed
+envelope. Observations expire after 24 hours; the signed envelope expires
+within 30 minutes. The existing validation additionally binds the exact
+main commit, CI evidence, runtime fingerprint, OAuth document, config,
+risk record, report scope, property and maximum one report.
+
+These are owner attestations of observed evidence, not Google-signed
+attestations. A public key is not provisioned in this candidate and no
+observation documents are present. Therefore OWNER_TECHNICAL_ACCEPTANCE
+remains fail-closed. The code does not create keys, fabricate evidence,
+perform Google API calls, enable transport or clear the stop. Provision
+the public key only after the owner exports it from their controlled key
+system, and provide the five real, source-backed observation documents.
