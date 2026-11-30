@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Read plan input (documentation contract; CLI validates independently)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "client",
+    "operation"
+  ],
+  "properties": {
+    "client": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+    },
+    "operation": {
+      "enum": [
+        "ads.summary",
+        "ga4.summary",
+        "ga4.streams",
+        "gtm.workspaces",
+        "gsc.summary",
+        "pagespeed.mobile",
+        "crux.mobile",
+        "ads.campaigns",
+        "ads.conversion_actions",
+        "ga4.key_events",
+        "ga4.ads_links",
+        "gtm.live_version"
+      ]
+    },
+    "start": {
+      "type": "string",
+      "format": "date"
+    },
+    "end": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "enum": [
+              "ads.summary",
+              "ga4.summary",
+              "gsc.summary"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "start"
+              ]
+            },
+            {
+              "required": [
+                "end"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
