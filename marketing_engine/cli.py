@@ -87,7 +87,9 @@ def main(argv=None):
         p = report_args(commands, cmd, handoff.NATIVE, dates=False)
         p.add_argument("--parameters", required=True)
         p.add_argument("--archive")
-        if cmd == "review-native-handoff": p.add_argument("--capture", required=True)
+        if cmd == "review-native-handoff":
+            p.add_argument("--capture", required=True)
+            p.add_argument("--before-backup")
     for cmd in ("prepare-gemini-request", "review-gemini-usage"):
         p = commands.add_parser(cmd)
         p.add_argument("--config", required=True); p.add_argument("--client", required=True)
@@ -228,7 +230,7 @@ def main(argv=None):
                 result = handoff.native_plan(cfg, a.client, a.operation, params, a.archive)
             elif a.command == "review-native-handoff":
                 capture, _ = final.load_json(a.capture)
-                result = handoff.review_native(cfg, a.client, a.operation, params, capture, a.archive)
+                result = handoff.review_native(cfg, a.client, a.operation, params, capture, a.archive, a.before_backup)
             elif a.command == "prepare-gemini-request":
                 _, result = handoff.gemini_plan(cfg, a.client, params)
             elif a.command == "review-gemini-usage":

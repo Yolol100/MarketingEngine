@@ -75,7 +75,9 @@ def receipt_scope(capture, client, target, plan, source):
     return f.obj(capture['data'])
 
 
-def review_native(cfg, client, op, params, capture, archive=None):
+def review_native(cfg, client, op, params, capture, archive=None, before_backup=None):
+    if before_backup is not None and op != 'ads.editor_aea':
+        raise Blocked('NATIVE_UNEXPECTED_BACKUP')
     p = native_plan(cfg, client, op, params, archive)
     customer = f.target(cfg, client, 'ads_customer_id')
     data = receipt_scope(capture, client, customer, p['plan_sha256'], 'GOOGLE_UI_MANUAL')
@@ -85,8 +87,15 @@ def review_native(cfg, client, op, params, capture, archive=None):
         if (data['archive_sha256'] != params['archive_sha256'] or data['posted'] is not False
                 or data['isolated_test_editor'] is not True or data['import_result'] not in ('IMPORTED', 'FAILED', 'NOT_RUN')):
             raise Blocked('NATIVE_EDITOR_RECEIPT_MISMATCH')
+        backup_verified = False
+        if before_backup is not None:
+            _, raw = _read_bound(before_backup, allowed_suffixes=('.aea',))
+            if not raw or hashlib.sha256(raw).hexdigest() != data['before_backup_sha256']:
+                raise Blocked('NATIVE_BACKUP_HASH_MISMATCH')
+            backup_verified = True
         review = {'owner_reported_import': data['import_result'], 'native_import': 'NOT_RUN',
-                  'before_backup_bytes_verified': False, 'posting_verified': False}
+                  'before_backup_bytes_verified': backup_verified,
+                  'before_backup_origin_verified': False, 'posting_verified': False}
     elif op == 'ads.ad_preview':
         review = f.review_ui(op, data)
         keys = ('query', 'location', 'language', 'device')
@@ -115,7 +124,7 @@ def cost_micros(prices, inputs, outputs, searches):
             + searches * prices['search_per_query_micros'])
 
 
-def gemini_plan(cfg, client, params):
+def _gemini_plan(cfg, client, params, *, historical_review=False):
     project = f.target(cfg, client, 'google_cloud_project_id')
     f.exact(params, ('prompt', 'public_data_only', 'max_output_tokens', 'assumed_input_tokens',
                      'assumed_search_queries', 'budget_micros', 'pricing'))
@@ -131,7 +140,8 @@ def gemini_plan(cfg, client, params):
         stamp = date.fromisoformat(f.token(prices['as_of'], r'\d{4}-\d{2}-\d{2}'))
     except ValueError:
         raise Blocked('GEMINI_PRICING_DATE_INVALID') from None
-    if not 0 <= (datetime.now(timezone.utc).date() - stamp).days <= 7:
+    age_days = (datetime.now(timezone.utc).date() - stamp).days
+    if age_days < 0 or (age_days > 7 and not historical_review):
         raise Blocked('GEMINI_PRICING_STALE')
     for k in ('input_per_million_micros', 'output_per_million_micros', 'search_per_query_micros'):
         positive(prices[k], 1000000000)
@@ -147,11 +157,18 @@ def gemini_plan(cfg, client, params):
                   'endpoint': GEMINI_URL, 'max_output_tokens': limit, 'planned_requests': 1,
                   'budget_micros': budget, 'scenario_cost_micros': estimate, 'currency': 'USD',
                   'pricing_source': PRICING_URL, 'pricing_authority': 'OWNER_DECLARED_ONLY',
+                  'pricing_as_of': stamp.isoformat(), 'pricing_fresh_for_new_request': age_days <= 7,
                   'hard_cost_limit': False, 'request_execution': 'NOT_RUN', 'payload_exported': False}
 
 
+def gemini_plan(cfg, client, params):
+    return _gemini_plan(cfg, client, params)
+
+
 def review_gemini(cfg, client, params, capture):
-    _, p = gemini_plan(cfg, client, params)
+    # Reconstruct the original digest without treating historical tariffs as
+    # current. A review never makes a new request or authorizes billing.
+    _, p = _gemini_plan(cfg, client, params, historical_review=True)
     project = f.target(cfg, client, 'google_cloud_project_id')
     response = receipt_scope(capture, client, project, p['plan_sha256'], 'GEMINI_RESPONSE')
     if response.get('model') != MODEL or response.get('status') not in ('completed', 'incomplete') or 'steps' not in response:

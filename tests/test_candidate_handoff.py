@@ -56,6 +56,30 @@ class CandidateHandoffTests(unittest.TestCase):
             archive.write_bytes(b'changed')
             with self.assertRaisesRegex(Blocked, 'HASH_MISMATCH'): h.native_plan(CFG, 'example', 'ads.editor_aea', p, archive)
 
+    def test_editor_backup_actual_bytes_and_origin_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); archive = root/'fixture.aea'; backup = root/'before.aea'
+            archive.write_bytes(b'new synthetic archive'); backup.write_bytes(b'old synthetic archive')
+            p = {'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'scope': 'FULL_ACCOUNT',
+                 'isolated_test_editor': True, 'no_post': True}
+            plan = h.native_plan(CFG, 'example', 'ads.editor_aea', p, archive)
+            data = {'archive_sha256': p['archive_sha256'], 'import_result': 'IMPORTED', 'posted': False,
+                    'isolated_test_editor': True, 'before_backup_sha256': hashlib.sha256(backup.read_bytes()).hexdigest()}
+            r = receipt('1234567890', plan['plan_sha256'], 'GOOGLE_UI_MANUAL', data)
+            o = h.review_native(CFG, 'example', 'ads.editor_aea', p, r, archive, backup)
+            self.assertTrue(o['before_backup_bytes_verified'])
+            self.assertFalse(o['before_backup_origin_verified']); self.assertFalse(o['posting_verified'])
+            self.assertFalse(h.review_native(CFG, 'example', 'ads.editor_aea', p, r, archive)['before_backup_bytes_verified'])
+            backup.write_bytes(b'tampered')
+            with self.assertRaisesRegex(Blocked, 'BACKUP_HASH_MISMATCH'):
+                h.review_native(CFG, 'example', 'ads.editor_aea', p, r, archive, backup)
+            backup.write_bytes(b'')
+            data['before_backup_sha256'] = hashlib.sha256(b'').hexdigest()
+            with self.assertRaisesRegex(Blocked, 'BACKUP_HASH_MISMATCH'):
+                h.review_native(CFG, 'example', 'ads.editor_aea', p, r, archive, backup)
+            with self.assertRaisesRegex(Blocked, 'UNEXPECTED_BACKUP'):
+                h.review_native(CFG, 'example', 'ads.transparency', TRANS, {}, before_backup=backup)
+
     def test_preview_exact_coverage_and_redaction(self):
         p = {'requests': [dict(PREVIEW), dict(PREVIEW, device='MOBILE')]}
         plan = h.native_plan(CFG, 'example', 'ads.ad_preview', p)
@@ -139,6 +163,27 @@ class CandidateHandoffTests(unittest.TestCase):
         data['model'] = 'other-model'
         with self.assertRaises(Blocked): h.review_gemini(CFG, 'example', p, r)
 
+    def test_historical_gemini_review_preserves_plan_binding(self):
+        p = gemini_params(); start = datetime.now(timezone.utc)
+        _, plan = h.gemini_plan(CFG, 'example', p)
+        data = {'model': h.MODEL, 'status': 'completed', 'steps': [],
+                'usage': {'total_input_tokens': 200, 'total_output_tokens': 300, 'total_thought_tokens': 10}}
+        r = receipt('synthetic-project', plan['plan_sha256'], 'GEMINI_RESPONSE', data)
+        with patch.object(h, 'datetime') as clock:
+            clock.now.return_value = start + timedelta(days=8)
+            with self.assertRaisesRegex(Blocked, 'PRICING_STALE'):
+                h.gemini_plan(CFG, 'example', p)
+            o = h.review_gemini(CFG, 'example', p, r)
+            self.assertEqual(o['plan_sha256'], plan['plan_sha256'])
+            self.assertFalse(o['pricing_fresh_for_new_request'])
+            self.assertFalse(o['billing_verified']); self.assertEqual(o['request_execution'], 'NOT_RUN')
+            q = copy.deepcopy(p); q['pricing']['input_per_million_micros'] += 1
+            with self.assertRaisesRegex(Blocked, 'SCOPE_MISMATCH'):
+                h.review_gemini(CFG, 'example', q, r)
+            clock.now.return_value = start - timedelta(days=1)
+            with self.assertRaisesRegex(Blocked, 'PRICING_STALE'):
+                h.review_gemini(CFG, 'example', p, r)
+
     def test_provider_intent_is_distinct_redacted_and_not_executable(self):
         for op in v.OPERATIONS:
             p = write_params(op); plan, n = v.build(CFG, 'example', op, p)
@@ -191,6 +236,17 @@ class CandidateHandoffTests(unittest.TestCase):
                 plan = call('prepare-native-handoff', op)
                 capture.write_text(json.dumps(receipt('1234567890', plan['plan_sha256'], 'GOOGLE_UI_MANUAL', {'search_completed': True, 'observations': []})))
                 call('review-native-handoff', op+['--capture', str(capture)])
+                archive = root/'fixture.aea'; backup = root/'before.aea'
+                archive.write_bytes(b'new fixture'); backup.write_bytes(b'old fixture')
+                parameters = {'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'scope': 'FULL_ACCOUNT',
+                              'isolated_test_editor': True, 'no_post': True}
+                p.write_text(json.dumps(parameters)); op = ['--operation', 'ads.editor_aea', '--archive', str(archive)]
+                plan = call('prepare-native-handoff', op)
+                capture.write_text(json.dumps(receipt('1234567890', plan['plan_sha256'], 'GOOGLE_UI_MANUAL', {
+                    'archive_sha256': parameters['archive_sha256'], 'import_result': 'IMPORTED', 'posted': False,
+                    'isolated_test_editor': True, 'before_backup_sha256': hashlib.sha256(backup.read_bytes()).hexdigest()})))
+                result = call('review-native-handoff', op+['--capture', str(capture), '--before-backup', str(backup)])
+                self.assertTrue(result['before_backup_bytes_verified']); self.assertFalse(result['before_backup_origin_verified'])
                 p.write_text(json.dumps(write_params('ads.mutation_paused'))); call('prepare-provider-intent', ['--operation', 'ads.mutation_paused'])
                 cred.assert_not_called(); val.assert_not_called(); http.assert_not_called()
             self.assertTrue((root/CANCEL).exists())
