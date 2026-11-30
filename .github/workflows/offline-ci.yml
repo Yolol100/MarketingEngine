@@ -29,6 +29,19 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Offline unit tests
         run: python -m unittest discover -s tests -v
+      - name: Mandatory pinned crypto acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            py=.venv/Scripts/python.exe
+          else
+            py=.venv/bin/python
+          fi
+          "$py" -m pip --isolated install --disable-pip-version-check --no-cache-dir --no-index --only-binary=:all: --require-hashes --no-deps -r requirements-crypto-x64.lock
+          "$py" -m pip check
+          "$py" -m scripts.crypto_acceptance
       - name: Candidate capabilities
         run: python -m marketing_engine capabilities
       - name: Local runtime inventory

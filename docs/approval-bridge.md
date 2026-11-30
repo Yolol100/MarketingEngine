@@ -35,10 +35,11 @@ Tests use ephemeral synthetic signing keys, never an actual issuer or stored
 private key. The base environment remains dependency-free; signature tests
 require an already available reviewed `cryptography` installation and are
 explicitly skipped if absent. The remaining tests verify plan binding, budget
-validation and fail-closed behavior without it. An optional dependency is not
-a runtime dependency release or supply-chain review. A separate reviewed,
-hash-pinned runtime dependency set and complete crypto test execution on the
-actual target are required before release. Do not install packages globally.
+validation and fail-closed behavior without it. The RC10 pinned synthetic acceptance environment is documented in
+[crypto-acceptance.md](crypto-acceptance.md). CI must run all seven approval
+bridge tests without skips in that environment. A hash-pinned test dependency
+set is not a production runtime release or a full supply-chain audit. Actual
+target acceptance and current vulnerability review remain required.
 
 Still required: external human approval service with separately pinned and
 rotatable trust keys; trusted clock and actor/role/account verification;

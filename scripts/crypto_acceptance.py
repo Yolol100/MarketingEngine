@@ -1,0 +1,82 @@
+"""Strict synthetic signature acceptance; no installs, credentials or provider calls."""
+import importlib.metadata
+import platform
+import struct
+import sys
+import sysconfig
+import unittest
+from pathlib import Path
+
+PINNED = {'cryptography': '50.0.2', 'cffi': '2.1.1', 'pycparser': '3.12'}
+REQUIRED = {
+    'test_approval_bridge.ApprovalSignatureTests.test_real_signature_redacted_review',
+    'test_approval_bridge.ApprovalSignatureTests.test_signature_before_atomic_reservation_no_transport',
+    'test_approval_bridge.ApprovalSignatureTests.test_tamper_and_context_binding',
+    'test_approval_bridge.ApprovalSignatureTests.test_time_expiry_and_ttl',
+    'test_approval_bridge.ApprovalContextTests.test_missing_crypto_fails_closed',
+    'test_approval_bridge.ApprovalContextTests.test_payload_binds_exact_request_and_utf8_digest',
+    'test_approval_bridge.ApprovalContextTests.test_baseline_scope_budgets_and_types',
+}
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_target():
+    if (sys.implementation.name != 'cpython' or sys.version_info[:2] not in ((3, 11), (3, 14))
+            or sys.platform not in ('win32', 'linux') or platform.machine().lower() not in ('amd64', 'x86_64')
+            or struct.calcsize('P') != 8 or sysconfig.get_config_var('Py_GIL_DISABLED')
+            or sys.prefix == sys.base_prefix):
+        raise RuntimeError('CRYPTO_TARGET_UNSUPPORTED_OR_NOT_VENV')
+    if sys.platform == 'linux':
+        name, version = platform.libc_ver()
+        try:
+            supported = name == 'glibc' and tuple(map(int, version.split('.')[:2])) >= (2, 34)
+        except ValueError:
+            supported = False
+        if not supported:
+            raise RuntimeError('CRYPTO_LIBC_UNSUPPORTED')
+
+
+def check_versions():
+    for name, expected in PINNED.items():
+        try:
+            actual = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            raise RuntimeError('CRYPTO_DEPENDENCY_MISSING: ' + name) from None
+        if actual != expected:
+            raise RuntimeError('CRYPTO_DEPENDENCY_VERSION_MISMATCH: ' + name)
+
+
+def test_ids(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from test_ids(item)
+        else:
+            yield item.id()
+
+
+def run_suite(suite, runner=None):
+    ids = list(test_ids(suite))
+    if len(ids) != len(set(ids)) or not REQUIRED.issubset(ids):
+        raise RuntimeError('CRYPTO_REQUIRED_TESTS_MISSING_OR_DUPLICATE')
+    result = (runner or unittest.TextTestRunner(verbosity=2)).run(suite)
+    if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+            or result.testsRun != len(ids)):
+        raise RuntimeError('CRYPTO_TESTS_FAILED_SKIPPED_OR_INCOMPLETE')
+    return result.testsRun
+
+
+def main():
+    try:
+        check_target()
+        check_versions()
+        suite = unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_approval_bridge.py')
+        count = run_suite(suite)
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f'CRYPTO_SYNTHETIC_ACCEPTANCE_PASS tests={count} skipped=0 production=BLOCKED')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
