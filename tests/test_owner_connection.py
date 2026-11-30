@@ -108,9 +108,12 @@ class OwnerDiagnosticTests(unittest.TestCase):
         self.assertEqual(len(fake.requests), 1)
 
     def test_http_failure_and_bounded_response(self):
-        fake = FakeOpener([grant(), HTTPError("https://invalid", 403, "private error", {}, None),
-                           b"x"*(MAX_BODY+1), {}])
-        r = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
+        error = HTTPError("https://invalid", 403, "private error", {}, None)
+        fake = FakeOpener([grant(), error, b"x"*(MAX_BODY+1), {}])
+        try:
+            r = probe(fake, {"client_id":"fake", "client_secret":"fake"}, "code", "v"*64, "http://127.0.0.1:1234/")
+        finally:
+            error.close()
         self.assertEqual(list(r.values()), ["HTTP_403", "RESPONSE_TOO_LARGE", "HTTP_200"])
         self.assertFalse(receipt(r, "PARTIAL_OR_BLOCKED")["live_read_released"])
 
