@@ -42,10 +42,21 @@ jobs:
           "$py" -m pip --isolated install --disable-pip-version-check --no-cache-dir --no-index --only-binary=:all: --require-hashes --no-deps -r requirements-crypto-x64.lock
           "$py" -m pip check
           "$py" -m scripts.crypto_acceptance
+      - name: Synthetic Chrome acceptance (Windows x64 / Python 3.11)
+        if: matrix.os == 'windows-latest' && matrix.python == '3.11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv-browser
+          py=.venv-browser/Scripts/python.exe
+          "$py" -m pip --isolated install --disable-pip-version-check --no-cache-dir --no-index --only-binary=:all: --require-hashes --no-deps -r requirements-browser-win-py311.lock
+          "$py" -m pip check
+          "$py" -m marketing_engine browser-fixture
       - name: Candidate capabilities
         run: python -m marketing_engine capabilities
       - name: Local runtime inventory
         run: python -m marketing_engine doctor
 
-# No customer credentials, browser sessions, live requests, deployment,
-# self-hosted runner or pull_request_target. Browser fixture is tested locally.
+# No customer credentials, personal browser sessions, provider requests,
+# deployment, self-hosted runner or pull_request_target. Chrome uses a fresh
+# synthetic context only; browser-process OS egress is not attested.

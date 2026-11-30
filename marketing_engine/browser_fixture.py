@@ -51,19 +51,22 @@ def run_fixture():
     except ImportError:
         raise Blocked("PLAYWRIGHT_NOT_INSTALLED") from None
     blocked_requests = []
+    page_requests = []
     try:
         with sync_playwright() as pw:
             # Fresh ephemeral context, never attach to an existing user session.
             # Installed Chrome only; no browser download or profile access here.
             browser = pw.chromium.launch(channel="chrome", headless=True,
                                          chromium_sandbox=True,
-                                         args=["--disable-background-networking"])
+                                         args=["--disable-background-networking",
+                                               "--host-resolver-rules=MAP * ~NOTFOUND"])
             try:
                 context = browser.new_context(offline=True, service_workers="block")
                 try:
                     def deny(route):
                         blocked_requests.append(True)
                         route.abort()
+                    context.on("request", lambda request: page_requests.append(True))
                     context.route("**/*", deny)
                     page = context.new_page()
                     page.set_default_timeout(5000)
@@ -78,11 +81,16 @@ def run_fixture():
                 browser.close()
     except Exception:
         raise Blocked("ISOLATED_BROWSER_FIXTURE_FAILED") from None
-    if blocked_requests or set(trace.get("cases", {})) != set(CASES):
+    if (blocked_requests or page_requests or not isinstance(trace, dict)
+            or trace.get("mode") != "basic" or not isinstance(trace.get("cases"), dict)
+            or set(trace["cases"]) != set(CASES)):
         raise Blocked("BROWSER_FIXTURE_BOUNDARY_FAILED")
     result = review(trace)
     result["status"] = "SYNTHETIC_BROWSER_ONLY"
     result["source_verified"] = True  # local controlled fixture, not real website provenance
     result["fixture_pass"] = not (result["counts"]["MISMATCH"] or result["counts"]["NOT_RUN"])
-    result["external_requests_observed"] = 0
+    # Playwright observes context/page requests, not all browser-process egress.
+    result["page_requests_observed"] = len(page_requests)
+    result["routed_requests_observed"] = len(blocked_requests)
+    result["browser_process_egress_verified"] = False
     return result

@@ -5,8 +5,8 @@ a synthetic trace or a successful browser fixture cannot authorize an account.
 
 | Gate | Current boundary | Responsible party |
 | --- | --- | --- |
-| Code-only checkout, synthetic tests | Candidate branch; repeat on exact SHA | Engineering / independent QA |
-| Browser fixture | Fresh offline browser, fixed local HTML only | Engineering / QA |
+| Code-only checkout, synthetic tests | Main is the code baseline; repeat on exact SHA | Engineering / independent QA |
+| Browser fixture | Fresh offline browser, fixed local HTML only; Windows 3.11 hosted CI plus actual target acceptance | Engineering / QA |
 | Windows isolation | NOT_RUN; verify dedicated non-admin identity, private ACLs, no personal profiles or unrelated credentials | Owner / Windows administrator |
 | Google project & access | NOT_RUN; inventory existing project; no billing enablement, new accounts or API scopes without explicit owner approval | Google account owner |
 | Read credentials | NOT_RUN; independently authorized least-privilege identities; provider test-account/read canary | Account owner |
@@ -44,7 +44,7 @@ project-local virtual environment. Never install globally or attach to an existi
 Chrome session. The optional lock is specific to this platform and interpreter.
 
     python -m venv .venv
-    .venv\Scripts\python.exe -m pip --isolated install --disable-pip-version-check --no-cache-dir --index-url https://pypi.org/simple --only-binary=:all: --require-hashes --no-deps -r requirements-browser-win-py311.lock
+    .venv\Scripts\python.exe -m pip --isolated install --disable-pip-version-check --no-cache-dir --no-index --only-binary=:all: --require-hashes --no-deps -r requirements-browser-win-py311.lock
     .venv\Scripts\python.exe -m pip check
     .venv\Scripts\python.exe -m unittest discover -s tests -v
     .venv\Scripts\python.exe -m marketing_engine doctor
@@ -54,9 +54,14 @@ Use already installed Chrome. The fixture does not install browser binaries.
 The pinned wheels were obtained from official PyPI metadata and the Playwright
 release was checked against the Microsoft release notes. Hash pinning is
 integrity verification, not a full supply-chain audit.
-GitHub Actions exercises only synthetic offline Python tests using standard
-hosted Windows/Linux runners and commit-pinned actions. It has no customer
-credentials, self-hosted runner, publishing or provider requests.
+GitHub Actions runs the synthetic Python suite and strict pinned crypto tests
+on standard Windows/Linux hosted runners, plus the synthetic Chrome fixture
+on Windows CPython 3.11 x64 with pinned wheel dependencies and installed Chrome.
+A fixture mismatch or launch failure fails that job. No customer credentials,
+self-hosted runner, publishing or provider requests. Page/context request
+observation, blocked service workers, DNS restrictions and a fresh browser
+sandbox are defense in depth, not proof of OS-level browser-process egress
+isolation. Hosted CI does not establish local MSI acceptance or real tracking.
 
 ## Current-profile alternative
 

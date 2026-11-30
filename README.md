@@ -37,6 +37,17 @@ The default command audits without creating or changing files. See docs/owner-se
 This option does not grant same-user process isolation or release any provider
 transport. The existing dedicated account and its directory remain untouched.
 
+## Main development and acceptance
+
+Development source changes go to main; the branch is not a production release.
+CI runs offline regressions, pinned synthetic cryptographic acceptance, and
+(on Windows Python 3.11) a fixed synthetic Chrome fixture. See
+[activation checklist](docs/activation-checklist.md) and
+[crypto acceptance](docs/crypto-acceptance.md). Independent review, dedicated
+runtime isolation and authorized provider acceptance remain separate release
+gates; missing evidence is not a pass. No operational credentials or live
+Google actions are involved in these tests.
+
 ## RC4 validation hardening
 
 Three separately gated provider-validation routes now prepare exact Ads/Data Manager `validateOnly` requests and process validation responses. They cannot perform live ingestion or create campaigns. Both runtime release constants remain false. See [the RC4 instructions](docs/final-candidate.md) for required private inputs, constraints and the NO-GO decision.
