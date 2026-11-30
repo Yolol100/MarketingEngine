@@ -41,6 +41,16 @@ def _read_bound(filename, *, allowed_suffixes=(".csv",".json",".zip")):
         _require_directory(path.parent,parent)
     return path.suffix.lower(),raw
 
+def _read_json(filename, *, required_code, invalid_code, max_bytes=MAX_BYTES, parse_float=float):
+    """Reuse the bound file read; retain caller-specific format and parse errors."""
+    suffix, raw = _read_bound(filename)
+    if suffix != ".json" or len(raw) > max_bytes:
+        raise Blocked(required_code)
+    try:
+        return bounded_json_loads(raw, parse_float=parse_float), raw
+    except (ValueError, UnicodeError, RecursionError):
+        raise Blocked(invalid_code) from None
+
 def _text(raw):
     if raw.startswith((b"\xff\xfe",b"\xfe\xff")):
         return raw.decode("utf-16",errors="strict")

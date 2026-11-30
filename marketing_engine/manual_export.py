@@ -5,7 +5,7 @@ import io
 import zipfile
 import zlib
 from .core import Blocked, SLUG, sha, valid_field, validate_dates, bounded_json_loads
-from .export_check import _read_bound, _text, _zip, MAX_COLUMNS
+from .export_check import _read_bound, _read_json, _text, _zip, MAX_COLUMNS
 from .local_exports import SENSITIVE
 from .report_pages import MAX_ROWS, _append_csv, _dimension, _safe_cell, _write_new_csv
 from .gtm_compare import _binding, _sections, _tag_diagnostics, _canonical
@@ -131,13 +131,8 @@ def _table(raw,spec):
                  "review_csv_sha256":hashlib.sha256(blob).hexdigest()}
 
 def review(cfg,client,operation,manifest_path,export_path,output=None):
-    suffix,raw=_read_bound(manifest_path)
-    if suffix!=".json" or len(raw)>128*1024:
-        raise Blocked("MANUAL_MANIFEST_REQUIRED")
-    try:
-        m=bounded_json_loads(raw)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("MANUAL_MANIFEST_INVALID") from None
+    m,raw=_read_json(manifest_path, required_code="MANUAL_MANIFEST_REQUIRED",
+        invalid_code="MANUAL_MANIFEST_INVALID", max_bytes=128*1024)
     if (not isinstance(m,dict) or set(m)!={"schema_version","operation","target","start","end","selection","scope_sha256","export_sha256","tables"}
         or type(m["schema_version"]) is not int or m["schema_version"]!=1 or m["operation"]!=operation):
         raise Blocked("MANUAL_MANIFEST_INVALID")

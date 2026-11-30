@@ -5,8 +5,8 @@ from datetime import datetime
 from decimal import Decimal
 from dataclasses import replace
 from urllib.parse import urlencode
-from .core import Blocked, bounded_json_loads
-from .export_check import _read_bound
+from .core import Blocked
+from .export_check import _read_json
 from .targeted_plans import TARGETED_REPORTS, STREAM_ROUTES, targeted_plan, EVENT
 from .report_pages import _headers, _values, _number
 
@@ -375,13 +375,8 @@ def review_capture(cfg,client,operation,capture,start=None,end=None):
             "import_compatibility":"NOT_RUN","live_read_allowed":False,"live_write_allowed":False}
 
 def review_from_file(cfg,client,operation,filename,start=None,end=None):
-    suffix,raw=_read_bound(filename)
-    if suffix!=".json":
-        raise Blocked("REPORT_CAPTURE_JSON_REQUIRED")
-    try:
-        capture=bounded_json_loads(raw)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("TARGETED_CAPTURE_INVALID") from None
+    capture,raw=_read_json(filename, required_code="REPORT_CAPTURE_JSON_REQUIRED",
+        invalid_code="TARGETED_CAPTURE_INVALID")
     return {**review_capture(cfg,client,operation,capture,start,end),
             "capture_file_sha256":hashlib.sha256(raw).hexdigest(),
             "capture_integrity_scope":"LOCAL_BYTES_ONLY"}
