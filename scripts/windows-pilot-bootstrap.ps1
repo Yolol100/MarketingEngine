@@ -53,7 +53,7 @@ try {
     $venv = Join-Path $root '.venv'
     $python = Join-Path $venv 'Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $venv)) {
-        $target = & py -3.11 -c 'import sys,struct; print(str(sys.platform == "win32" and sys.version_info[:2] == (3,11) and struct.calcsize("P") == 8))'
+        $target = & py -3.11 -c "import sys,struct; print(sys.platform == 'win32' and sys.version_info[:2] == (3,11) and struct.calcsize('P') == 8)"
         if ($LASTEXITCODE -ne 0 -or $target -cne 'True') { throw 'WINDOWS_PY311_X64_REQUIRED' }
         & py -3.11 -m venv $venv
         if ($LASTEXITCODE -ne 0) { throw 'VENV_FAILED' }
