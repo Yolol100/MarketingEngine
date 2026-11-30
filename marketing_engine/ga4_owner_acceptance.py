@@ -71,7 +71,7 @@ def check_observation(record, kind, claims, issued_at):
          and type(record["observed_at"]) is int
          and issued_at - MAX_OBSERVATION_AGE <= record["observed_at"] <= issued_at
          and type(record["claims"]) is dict
-         and record["claims"] == claims,
+         and canonical(record["claims"]) == canonical(claims),
          "OWNER_ACCEPTANCE_OBSERVATION_INVALID")
 
 
