@@ -94,7 +94,7 @@ def validate_acceptance(acceptance, commit, evidence, ctx, runtime, *, now=None)
 
 def snapshot(root, commit):
     require_release()
-    evidence = qa.inspect(commit, require_review=False)
+    evidence = qa.inspect_main(commit)
     ctx = owner.bound_context(root)
     runtime = owner.runtime_digest(commit)
     acceptance = verified_acceptance()

@@ -262,3 +262,16 @@ responses, and real RSA signature verification with generated test keys.
 They do not establish actual Google-side binding or production acceptance.
 The technical authority remains absent, all live flags stay false, and
 the existing global stop is not altered by offline testing.
+
+## Main-branch owner preflight policy
+
+After the offline owner candidate was merged, the preparation gate now
+verifies the exact detached main commit, the recorded PR #4 merge and
+ancestry, the exact source tree and the push-triggered main CI run. It
+pins the merged main workflow separately from the original pilot workflow
+and requires the RC15 native Task Scheduler validate-only CI step as well
+as the pilot bootstrap and synthetic Chrome checks. This is automated
+owner-only code QA, not an independent review and not a live release.
+It does not provision the missing technical acceptance source, establish
+Google project/client/principal/property roles, remove the global stop,
+or enable OAuth/provider transport.

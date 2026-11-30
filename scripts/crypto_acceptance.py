@@ -21,6 +21,9 @@ REQUIRED = {
     'test_ga4_release_guard.ReleaseSignatureTests.test_cryptographic_google_identity_and_negative_claims',
     'test_ga4_owner_execution.OwnerExecutionCryptoTests.test_signed_identity_exact_report_and_replay',
     'test_ga4_owner_execution.OwnerExecutionCryptoTests.test_wrong_scope_signature_nonce_or_subject_never_reports',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_main_inspection_requires_exact_main_ref_integration_source_and_ci',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_main_inspection_rejects_ref_pr_ancestry_and_native_step_drift',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_main_workflow_blob_pin_is_separate_from_pilot_workflow',
 }
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -78,6 +81,7 @@ def main():
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_approval_bridge.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_release_guard.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_execution.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_pilot.py'),
         ])
         count = run_suite(suite)
     except RuntimeError as exc:
