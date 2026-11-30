@@ -20,6 +20,11 @@ REQUIRED = {
     'test_ga4_release_guard.ReleaseSignatureTests.test_wrong_reviewer_key',
     'test_ga4_release_guard.ReleaseSignatureTests.test_cryptographic_google_identity_and_negative_claims',
     'test_ga4_owner_execution.OwnerExecutionCryptoTests.test_signed_identity_exact_report_and_replay',
+    'test_ga4_owner_acceptance.AcceptanceTests.test_unprovisioned_key_blocks_before_read',
+    'test_ga4_owner_acceptance.AcceptanceTests.test_signature_and_pinned_key',
+    'test_ga4_owner_acceptance.AcceptanceTests.test_observation_must_match_and_be_fresh',
+    'test_ga4_owner_acceptance.AcceptanceTests.test_expired_acceptance_blocks',
+    'test_ga4_owner_acceptance.AcceptanceTests.test_five_exact_evidence_documents',
     'test_ga4_owner_execution.OwnerExecutionCryptoTests.test_wrong_scope_signature_nonce_or_subject_never_reports',
     'test_ga4_owner_pilot.OwnerPilotTests.test_main_inspection_requires_exact_main_ref_integration_source_and_ci',
     'test_ga4_owner_pilot.OwnerPilotTests.test_main_inspection_rejects_ref_pr_ancestry_and_native_step_drift',
@@ -81,6 +86,7 @@ def main():
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_approval_bridge.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_release_guard.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_execution.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_acceptance.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_pilot.py'),
         ])
         count = run_suite(suite)

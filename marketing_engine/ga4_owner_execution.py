@@ -16,7 +16,7 @@ from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
 from . import current_profile_ga4 as pilot, ga4_owner_pilot as owner
 from . import ga4_owner_release as qa, ga4_release_guard as gate
-from . import provider_validation, transport
+from . import ga4_owner_acceptance, provider_validation, transport
 from .core import Blocked, CANCEL, canonical, private_path, sha, stop_requested
 
 MODE = "OWNER_GA4_SINGLE_REPORT"
@@ -32,16 +32,11 @@ def require_release():
                "OWNER_PILOT_OTHER_TRANSPORT_ENABLED")
 
 
-def verified_acceptance():
-    """Future owner-operated technical acceptance integration.
-
-    Must verify actual runtime acceptance and authoritative Google project,
-    client, expected stable subject and GA4 property role observations.
-    Never infer these from the editable OAuth file or a PASS receipt.
-    No authority is provisioned in this candidate. This is not an
-    external-reviewer signature requirement.
-    """
-    raise Blocked("OWNER_TECHNICAL_ACCEPTANCE_NOT_PROVISIONED")
+def verified_acceptance(root=None, ctx=None):
+    """Verify exact owner-attested evidence; no reviewer or release switch."""
+    ga4_owner_acceptance.require_key()
+    owner.need(root is not None and ctx is not None, "OWNER_ACCEPTANCE_CONTEXT_REQUIRED")
+    return ga4_owner_acceptance.read_verified(root, ctx)
 
 
 def validate_acceptance(acceptance, commit, evidence, ctx, runtime, *, now=None):
@@ -97,7 +92,7 @@ def snapshot(root, commit):
     evidence = qa.inspect_main(commit)
     ctx = owner.bound_context(root)
     runtime = owner.runtime_digest(commit)
-    acceptance = verified_acceptance()
+    acceptance = verified_acceptance(root, ctx)
     digest = validate_acceptance(acceptance, commit, evidence, ctx, runtime)
     snap = {"mode": MODE, "commit": commit, "qa_sha256": evidence["evidence_sha256"],
             "runtime_sha256": runtime, "scope_sha256": ctx["scope_sha256"],
