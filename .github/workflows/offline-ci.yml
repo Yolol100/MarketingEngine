@@ -62,6 +62,30 @@ jobs:
               (Join-Path (Get-Location) 'scripts/windows-pilot-bootstrap.ps1'),
               [ref]$tokens, [ref]$errors)
           if ($errors.Count -ne 0) { throw 'PILOT_BOOTSTRAP_SYNTAX_INVALID' }
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Join-Path (Get-Location) 'scripts/windows-pilot-bootstrap.ps1'),
+              [ref]$tokens, [ref]$errors)
+          $pathFunction = $ast.Find({ param($n)
+              $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+              $n.Name -eq 'Assert-LocalPath'
+          }, $true)
+          if ($null -eq $pathFunction) { throw 'PILOT_PATH_CHECK_MISSING' }
+          . ([scriptblock]::Create($pathFunction.Extent.Text))
+          Set-StrictMode -Version Latest
+          Assert-LocalPath (Get-Location).Path
+          Assert-LocalPath (Join-Path (Get-Location) 'scripts/windows-pilot-bootstrap.ps1')
+          $fixture = Join-Path $env:RUNNER_TEMP ('pilot-path-' + [guid]::NewGuid().ToString('N'))
+          $dir = Join-Path $fixture 'directory'
+          $link = Join-Path $fixture 'junction'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          New-Item -ItemType Junction -Path $link -Target $dir | Out-Null
+          $rejected = $false
+          try { Assert-LocalPath $link }
+          catch {
+              if ($_.Exception.Message -ne 'REPARSE_PATH_BLOCKED') { throw }
+              $rejected = $true
+          }
+          if (-not $rejected) { throw 'PILOT_REPARSE_GUARD_REGRESSION' }
           $target = & python -c "import sys,struct; print(sys.platform == 'win32' and sys.version_info[:2] == (3,11) and struct.calcsize('P') == 8)"
           if ($LASTEXITCODE -ne 0 -or $target -cne 'True') { throw 'PILOT_NATIVE_ARGUMENT_TEST_FAILED' }
       - name: Candidate capabilities
