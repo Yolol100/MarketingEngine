@@ -7,6 +7,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from marketing_engine import current_profile_ga4 as pilot
 from marketing_engine.core import Blocked
+from marketing_engine import ga4_release_guard as gate
+from contextlib import ExitStack
 
 POLICY = {"schema_version": 1, "client": "example", "project_id": "synthetic-project",
           "property_id": "123456", "start": "2026-01-01", "end": "2026-01-27", "reporting_timezone": "Europe/Amsterdam"}
@@ -61,7 +63,7 @@ class CurrentProfileGA4Tests(unittest.TestCase):
             (root / pilot.POLICY_NAME).write_text(json.dumps(POLICY), encoding="utf-8")
             _, digest = pilot.build_scope(POLICY)
             # Only in-process synthetic guard test; no provider transport is invoked.
-            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True):
+            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), patch.object(gate, "audit_profile"):
                 marker = root / "STOP_ALL_READS.flag"
                 marker.touch()
                 with self.assertRaisesRegex(Blocked, "READS_STOPPED"):
@@ -106,26 +108,13 @@ class CurrentProfileGA4Tests(unittest.TestCase):
                 self.assertEqual(pilot.summarize_report(plan, data, POLICY["reporting_timezone"])["report_quality"], "LIMITATION_INDICATED")
 
     def test_owner_cancel_prevents_oauth(self):
-        plan, digest = pilot.build_scope(POLICY)
-        with patch.object(pilot, "guard", return_value=(POLICY, plan)), patch.object(pilot, "owner_terminal_ready", return_value=True), patch.object(pilot, "read_local", return_value={}), \
-             patch.object(pilot, "inspect_desktop_client"), patch("builtins.input", return_value=""), \
-             patch("builtins.print"), patch.object(pilot, "get_code") as auth:
-            with self.assertRaisesRegex(Blocked, "OWNER_CONSENT_DENIED"):
-                pilot.run_once(Path("synthetic"), digest)
-            auth.assert_not_called()
+        result, calls = self.simulate_owner([], expected_error=Blocked, cancel=True)
+        self.assertIsNone(result)
+        self.assertEqual(calls, [])
 
     def test_stop_after_consent_prevents_token_exchange(self):
-        plan, digest = pilot.build_scope(POLICY)
-        with patch.object(pilot, "guard", side_effect=[(POLICY,plan),(POLICY,plan),Blocked("READS_STOPPED")]), \
-             patch.object(pilot, "owner_terminal_ready", return_value=True), \
-             patch.object(pilot, "read_local", return_value={"installed":{}}), patch.object(pilot, "inspect_desktop_client"), \
-             patch("builtins.input", return_value="READ "+digest), patch("builtins.print"), \
-             patch.object(pilot, "build_opener"), patch.object(pilot, "get_code", return_value=("code","verifier","redirect")), \
-             patch.object(pilot, "request_json") as request:
-            with self.assertRaisesRegex(Blocked, "READS_STOPPED"):
-                pilot.run_once(Path("synthetic"),digest)
-            request.assert_not_called()
-
+        _, calls = self.simulate_owner([], fail_checkpoint=4, expected_error=Blocked)
+        self.assertEqual(calls, [])
 
     def test_metric_values_strictly_nonnegative_and_bounded(self):
         plan, _ = pilot.build_scope(POLICY)
@@ -135,27 +124,76 @@ class CurrentProfileGA4Tests(unittest.TestCase):
             with self.subTest(idx=idx, value=value), self.assertRaises(Blocked):
                 pilot.summarize_report(plan, data, POLICY["reporting_timezone"])
 
-    def simulate_owner(self, responses, *, guard_effect=None, expected_error=None):
+    def simulate_owner(self, responses, *, fail_checkpoint=None, expected_error=None, cancel=False, identity_error=False):
         plan, digest = pilot.build_scope(POLICY)
+        approval_digest = "a" * 64
         client = {"installed": {"client_id":"synthetic-client", "client_secret":"synthetic-secret"}}
-        with patch.object(pilot, "guard", return_value=(POLICY,plan), side_effect=guard_effect), \
-             patch.object(pilot, "owner_terminal_ready", return_value=True), \
-             patch.object(pilot, "read_local", return_value=client), patch.object(pilot, "inspect_desktop_client"), \
-             patch("builtins.input", return_value="READ "+digest), patch("builtins.print"), \
-             patch.object(pilot, "build_opener"), patch.object(pilot, "get_code", return_value=("code","verifier","http://127.0.0.1:12345/")) as code_flow, \
-             patch.object(pilot, "request_json", side_effect=responses) as request:
+        approval = {"subject_sha256": "b" * 64}
+        context = (POLICY, plan, approval, client, approval_digest)
+        calls = 0
+        def checkpoint(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == fail_checkpoint:
+                raise Blocked("READS_STOPPED")
+            return context
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            for obj, name, kw in [
+                (pilot, "CURRENT_PROFILE_GA4_RELEASED", {"new": True}),
+                (pilot, "checkpoint", {"side_effect": checkpoint}),
+                (pilot, "owner_terminal_ready", {"return_value": True}),
+                (gate, "require_launcher", {}),
+                (gate, "audit_profile", {}),
+                (gate, "verify_runtime", {}),
+                (gate, "verify_google_grant", {"side_effect": Blocked("OIDC_PRINCIPAL_MISMATCH") if identity_error else None}),
+                (pilot, "build_opener", {}),
+            ]:
+                stack.enter_context(patch.object(obj, name, **kw))
+            stack.enter_context(patch("builtins.input", return_value="" if cancel else "READ " + approval_digest))
+            stack.enter_context(patch("builtins.print"))
+            code_flow = stack.enter_context(patch.object(pilot, "get_code",
+                return_value=("code", "verifier", "http://127.0.0.1:12345/")))
+            request = stack.enter_context(patch.object(pilot, "request_json", side_effect=responses))
             if expected_error is None:
-                out = pilot.run_once(Path("synthetic"), digest)
+                out = pilot.run_once(root, digest)
             else:
                 with self.assertRaises(expected_error):
-                    pilot.run_once(Path("synthetic"), digest)
+                    pilot.run_once(root, digest)
                 out = None
-            code_flow.assert_called_once_with(client["installed"],pilot.SCOPE)
+            if cancel:
+                code_flow.assert_not_called()
+            else:
+                code_flow.assert_called_once()
+                self.assertEqual(code_flow.call_args.args[:2], (client["installed"], pilot.SCOPE))
+                self.assertRegex(code_flow.call_args.args[2], r"^[A-Za-z0-9_-]{43}$")
+            self.assertTrue((root / "STOP_ALL_READS.flag").is_file())
+            self.assertTrue((root / gate.LEASE_NAME).is_file())
+            gate.verify_lease(root, approval_digest)
             return out, request.call_args_list
 
+    @staticmethod
+    def grant():
+        return {"access_token": "synthetic-access-token", "id_token": "synthetic-id-token",
+                "refresh_token": "synthetic-refresh-token", "scope": " ".join(sorted(pilot.SCOPE)),
+                "token_type": "Bearer"}
+
+    def test_wrong_authenticated_principal_blocks_report(self):
+        _, calls = self.simulate_owner([self.grant()], identity_error=True, expected_error=Blocked)
+        self.assertEqual(len(calls), 1)
+
+    def test_runtime_gate_prevents_oauth(self):
+        with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
+             patch.object(pilot, "owner_terminal_ready", return_value=True), \
+             patch.object(gate, "require_launcher", side_effect=Blocked("GA4_EXACT_LAUNCHER_REQUIRED")), \
+             patch.object(pilot, "get_code") as auth, patch.object(pilot, "checkpoint") as check:
+            with self.assertRaisesRegex(Blocked, "GA4_EXACT_LAUNCHER_REQUIRED"):
+                pilot.run_once(Path("unused"), "x")
+            auth.assert_not_called()
+            check.assert_not_called()
+
     def test_complete_mock_flow_fixed_requests_and_no_token_output(self):
-        grant = {"access_token":"synthetic-access-token","refresh_token":"synthetic-refresh-token",
-                 "scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+        grant = self.grant()
         result, calls = self.simulate_owner([grant,copy.deepcopy(REPLY)])
         self.assertEqual(len(calls),2)
         auth, report = [c.args[1] for c in calls]
@@ -172,37 +210,36 @@ class CurrentProfileGA4Tests(unittest.TestCase):
         self.assertEqual(result["summary"]["sessions"],120)
 
     def test_unexpected_granted_scope_blocks_report(self):
-        grant = {"access_token":"synthetic-access-token","scope":"https://www.googleapis.com/auth/analytics",
-                 "token_type":"Bearer"}
+        grant = dict(self.grant(), scope="https://www.googleapis.com/auth/analytics")
         out,calls = self.simulate_owner([grant],expected_error=Blocked)
         self.assertIsNone(out)
         self.assertEqual(len(calls),1)
 
     def test_stop_after_token_blocks_report(self):
         plan,_ = pilot.build_scope(POLICY)
-        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
-        out,calls = self.simulate_owner([grant],guard_effect=[(POLICY,plan)]*3+[Blocked("READS_STOPPED")],expected_error=Blocked)
+        grant = self.grant()
+        out,calls = self.simulate_owner([grant],fail_checkpoint=5,expected_error=Blocked)
         self.assertIsNone(out)
         self.assertEqual(len(calls),1)
 
     def test_stop_after_report_blocks_output(self):
         plan,_ = pilot.build_scope(POLICY)
-        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
-        out,calls = self.simulate_owner([grant,copy.deepcopy(REPLY)],guard_effect=[(POLICY,plan)]*4+[Blocked("READS_STOPPED")],expected_error=Blocked)
+        grant = self.grant()
+        out,calls = self.simulate_owner([grant,copy.deepcopy(REPLY)],fail_checkpoint=7,expected_error=Blocked)
         self.assertIsNone(out)
         self.assertEqual(len(calls),2)
 
     def test_provider_failure_does_not_retry(self):
         from urllib.error import HTTPError
         for status in (401,403,429,503):
-            grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+            grant = self.grant()
             with self.subTest(status=status):
                 out,calls = self.simulate_owner([grant,HTTPError("https://analyticsdata.googleapis.com/",status,"synthetic",None,None)],expected_error=HTTPError)
                 self.assertIsNone(out)
                 self.assertEqual(len(calls),2)
 
     def test_provider_timeout_does_not_retry(self):
-        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+        grant = self.grant()
         out,calls = self.simulate_owner([grant,TimeoutError()],expected_error=TimeoutError)
         self.assertIsNone(out)
         self.assertEqual(len(calls),2)
@@ -211,7 +248,7 @@ class CurrentProfileGA4Tests(unittest.TestCase):
 
     def test_noninteractive_terminal_blocks_before_auth(self):
         plan, digest = pilot.build_scope(POLICY)
-        with patch.object(pilot, "guard", return_value=(POLICY, plan)), \
+        with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
              patch.object(pilot, "owner_terminal_ready", return_value=False), \
              patch.object(pilot, "read_local") as local, patch.object(pilot, "get_code") as auth:
             with self.assertRaisesRegex(Blocked, "OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED"):
@@ -224,8 +261,7 @@ class CurrentProfileGA4Tests(unittest.TestCase):
         import ssl
         import sys
         host_platform = sys.platform
-        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),
-                 "token_type":"Bearer"}
+        grant = self.grant()
         with patch.object(pilot.ssl, "create_default_context", wraps=ssl.create_default_context) as tls:
             result, _ = self.simulate_owner([grant,copy.deepcopy(REPLY)])
             tls.assert_called_once()

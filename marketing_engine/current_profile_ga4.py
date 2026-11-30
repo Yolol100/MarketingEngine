@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import ssl
 import sys
 from datetime import datetime, timedelta, timezone
@@ -11,16 +12,18 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 
-from . import transport, provider_validation
+from . import transport, provider_validation, ga4_release_guard as gate
 from .core import Blocked, build_plan, canonical, load_config, private_path, sha, stop_requested
 from .owner_connection_test import (
-    get_code, non_elevated_windows, request_json, token_grant, TOKEN_URL
+    non_elevated_windows, request_json, TOKEN_URL
 )
 from .preflight import AUTH, PROJECT, inspect_desktop_client, read_private_json
 
 # A separately reviewed release is required. No CLI/env/config override.
 CURRENT_PROFILE_GA4_RELEASED = False
-SCOPE = frozenset({AUTH["ga4"][1]})
+SCOPE = gate.AUTH_SCOPES
+get_code = gate.get_code
+token_grant = gate.token_grant
 METRICS = ("sessions", "activeUsers", "keyEvents")
 POLICY_NAME = "ga4-pilot.json"
 
@@ -74,6 +77,7 @@ def guard(root, expected):
         raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
     if transport.REAL_TRANSPORT_RELEASED or provider_validation.VALIDATION_TRANSPORT_RELEASED:
         raise Blocked("GENERIC_TRANSPORT_MUST_REMAIN_DISABLED")
+    gate.audit_profile(root)
     config_path, cfg = load_config(root / "clients.json")
     if stop_requested(config_path):
         raise Blocked("READS_STOPPED")
@@ -134,44 +138,72 @@ def owner_terminal_ready():
             and sys.stdout.isatty() and non_elevated_windows())
 
 
-def run_once(root, expected):
+def checkpoint(root, expected, *, accepted=None, runtime=False, leased=False):
     policy, plan = guard(root, expected)
+    approval = read_local(root / gate.APPROVAL_NAME)
+    client_doc = read_local(root / "oauth-desktop.json")
+    digest = gate.verify_approval(approval, expected, read_local(root / "clients.json"),
+                                  client_doc, policy["project_id"])
+    if accepted is not None and digest != accepted:
+        raise Blocked("GA4_APPROVAL_CHANGED")
+    if runtime:
+        gate.verify_runtime(approval)
+    if leased:
+        gate.verify_lease(root, digest)
+    return policy, plan, approval, client_doc, digest
+
+
+def run_once(root, expected):
+    if CURRENT_PROFILE_GA4_RELEASED is not True:
+        raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
     if not owner_terminal_ready():
         raise Blocked("OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED")
-    # Reuse the existing reviewed PKCE/loopback implementation; never persist or reuse a refresh token.
-    client_doc = read_local(root / "oauth-desktop.json")
-    inspect_desktop_client(client_doc, policy["project_id"])
-    print("One-time GA4 report: property " + plan.target + ", " + plan.start + " to " + plan.end)
-    print("Same-user process isolation is NOT provided. No Ads or writes. No persistent tokens.")
-    if input("Enter READ " + expected + " or Enter to cancel: ") != "READ " + expected:
-        raise Blocked("OWNER_CONSENT_DENIED")
-    guard(root, expected)
-    client = client_doc["installed"]
-    opener = build_opener(ProxyHandler({}), transport.NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
-    code, verifier, redirect = get_code(client, SCOPE)
-    guard(root, expected)
-    body = urlencode({"client_id": client["client_id"], "client_secret": client["client_secret"],
-                      "code": code, "code_verifier": verifier, "redirect_uri": redirect,
-                      "grant_type": "authorization_code"}).encode("ascii")
-    response = request_json(opener, Request(TOKEN_URL, data=body, method="POST",
-                            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}))
-    token, granted = token_grant(response, SCOPE)
-    del response, body, code, verifier, client, client_doc
-    if granted != SCOPE:
-        raise Blocked("UNEXPECTED_GRANTED_SCOPES")
-    policy, plan = guard(root, expected)
-    transport.verify_fixed_plan(plan)
-    # Exactly the fixed read-only runReport POST, no user-supplied URL or fields.
-    req = Request(plan.url, data=canonical(plan.body), method="POST",
-                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json"})
-    data = request_json(opener, req, timeout=30)
-    del req, token
-    guard(root, expected)
-    summary = summarize_report(plan, data, policy["reporting_timezone"])
-    del data
-    guard(root, expected)
-    # Local interactive terminal only; no raw payload or file output.
-    return {"status": "OWNER_GA4_REPORT_NOT_INDEPENDENT_QA", "scope_sha256": expected,
+    gate.require_launcher()
+    policy, plan, approval, client_doc, digest = checkpoint(root, expected, runtime=True)
+    # The signed approval, including identity and runtime, is the owner consent
+    # digest. The old policy-only preview digest is never sufficient for a run.
+    with gate.single_run(root, digest):
+        def check(*, runtime=False):
+            return checkpoint(root, expected, accepted=digest, runtime=runtime, leased=True)
+        check()
+        print("One-time GA4 report: property " + plan.target + ", " + plan.start + " to " + plan.end)
+        print("Same-user process isolation is NOT provided. Analytics read-only + OpenID identity; no persistent tokens.")
+        if input("Enter READ " + digest + " or Enter to cancel: ") != "READ " + digest:
+            raise Blocked("OWNER_CONSENT_DENIED")
+        check()
+        client = client_doc["installed"]
+        nonce = secrets.token_urlsafe(32)
+        opener = build_opener(ProxyHandler({}), transport.NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
+        code, verifier, redirect = get_code(client, SCOPE, nonce)
+        check()
+        body = urlencode({"client_id": client["client_id"], "client_secret": client["client_secret"],
+                          "code": code, "code_verifier": verifier, "redirect_uri": redirect,
+                          "grant_type": "authorization_code"}).encode("ascii")
+        response = request_json(opener, Request(TOKEN_URL, data=body, method="POST",
+                                headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}))
+        token, identity = token_grant(response, SCOPE)
+        del response, body, code, verifier, client_doc
+        check()
+        gate.verify_google_grant(opener, identity, token, client["client_id"], nonce, approval["subject_sha256"])
+        del identity, client, nonce
+        policy, plan, _, _, _ = check(runtime=True)
+        transport.verify_fixed_plan(plan)
+        req = Request(plan.url, data=canonical(plan.body), method="POST",
+                      headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json"})
+        data = request_json(opener, req, timeout=30)
+        del req, token
+        check()
+        summary = summarize_report(plan, data, policy["reporting_timezone"])
+        del data
+        check(runtime=True)
+    # No report output before the stop is restored and the consumed record is
+    # checked. The generic transport gates remain disabled.
+    gate.audit_profile(root)
+    gate.verify_lease(root, digest)
+    gate.verify_runtime(approval)
+    if not stop_requested(root / "clients.json"):
+        raise Blocked("GA4_STOP_REARM_FAILED")
+    return {"status": "OWNER_GA4_REPORT_NOT_INDEPENDENT_QA", "scope_sha256": digest,
             "summary": summary, "tokens_persisted": False, "live_write_allowed": False,
             "same_user_process_isolation": "NOT_PROVIDED"}
 
@@ -184,6 +216,9 @@ def main():
         if args.run and not CURRENT_PROFILE_GA4_RELEASED:
             raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
         root = profile_root()
+        if args.run:
+            gate.require_launcher()
+            gate.audit_profile(root)
         policy = read_local(root / POLICY_NAME)
         result = preview(policy)
         if args.run:

@@ -1,62 +1,109 @@
 # V14 current-profile GA4 read candidate (NOT RELEASED)
 
-Separate code-only candidate from the reviewed V14 production-pilot baseline.
-The owner chooses the existing non-elevated Windows profile instead of a new
-Windows user. This is an interactive, one-report pilot, not an isolated
-background service. Same-user processes can access its memory and files.
-No actual customer IDs, configuration, secrets or provider evidence are committed.
+One interactive report on the owner's existing non-elevated Windows user.
+No background service, OS egress isolation, Ads write, unattended refresh,
+persistent tokens or production release. Same-user processes can access its
+files/memory. Do not commit actual OAuth documents, account identifiers,
+approval records, runtime snapshots, report data, or reviewer private keys.
 
-## Proposed narrow route
+## Reviewed-scope candidate
 
-The new module marketing_engine.current_profile_ga4 uses the existing strict
-GA4 summary planner and the existing owner-operated PKCE S256 loopback flow.
-A private, owner-approved ga4-pilot.json would contain only schema_version (1),
-client slug, Google Cloud project_id, one positive numeric property_id, fixed
-start/end dates (at most 31 completed days, end at least two UTC days ago), and
-the independently verified reporting_timezone. Keep it outside Git at the
-existing private LocalApplicationData/Webactueel/MarketingEngine root.
-The exact scope digest binds the policy and fixed report request.
+The fixed GA4 summary plan is unchanged: exactly sessions, activeUsers,
+keyEvents, one approved property, at most 31 completed days, end at least two
+UTC days ago. Private ga4-pilot.json schema remains version 1. Preview with
+the existing module; no actual provider data or independent acceptance is
+implied. Scope digest now binds analytics.readonly AND the proposed OpenID
+identity scope. The earlier owner approval of analytics.readonly alone does
+not authorize requesting OpenID; obtain explicit additional consent first.
+Only the stable subject is used, not email/profile. If Google will not issue
+the exact minimal grant or required ID-token claims, block; never expand the
+scope automatically. Real OAuth compatibility is NOT_RUN.
 
-Preview: python -m marketing_engine.current_profile_ga4
-Run: python -m marketing_engine.current_profile_ga4 --run
-Run is **blocked** in this candidate before reading local state or authenticating.
-No configuration or command-line override releases it.
+### Signed independent release record
 
-A subsequent independently reviewed release must verify exact approved property,
-least-privilege GA4 read access, matching account/project, property timezone,
-private ACLs, trustworthy source/interpreter/environment and explicit owner
-acceptance of the same-user risk. The existing global stop marker remains
-effective; its controlled transition is a separate release action, not part
-of this candidate. Generic read transport and validation remain disabled.
-The owner must explicitly authorize the precise scope in the local terminal
-and select/consent to the authorized Google account. Only analytics.readonly
-is requested; no unattended refresh, persistent token, arbitrary URL, retry,
-Ads operation, or write. A stop or policy drift blocks continuation at the
-checkpoints; an already in-flight request cannot be recalled.
+ga4-release.json is a private envelope signed with an independently
+provisioned Ed25519 reviewer key, using core.canonical of every field except
+signature_b64. The signature binds the policy scope digest, exact config,
+client ID and OAuth document digests, independently verified Cloud project
+association, expected stable Google subject, exact commit and runtime
+inventory, evidence digests and explicit approval of identity scope and
+same-user risk. TTL <=30 minutes; max_reports=1; one unique approval ID.
+See ga4_release_guard.FIELDS for the strict schema. No signer, actual trust
+anchor, release record or release authority is installed. The reviewer must
+verify evidence independently (Cloud Console client/project association,
+authorized Google principal and GA4 property role, actual runtime contents,
+review and consent); signing an arbitrary local self-attestation is not
+acceptable. Evidence digests are references, not proof of those checks.
+No trust-on-first-use and no local-file or CLI override of the reviewer key.
 
-The fixed runReport returns only sessions, activeUsers and keyEvents. Verify
-response headers, single aggregate row, timezone and quality metadata. No
-zero inferred from absent rows. Compare against exact UI totals with matching
-dates, metrics, filters and reporting timezone before operational acceptance.
-Numbers would be displayed only in the owner's local interactive terminal;
-no report file or raw provider response is written by this code. Python does
-not guarantee secure memory erasure; OAuth grants may remain in Google.
-No OS egress isolation or independent security acceptance is established.
+### Runtime and ACL
 
-## Release gates
+Use a separately reviewed exact Windows CPython 3.11 x64 venv executable
+and a detached clean checkout outside the runtime venv. Before launch, the
+reviewer/owner must verify interpreter and launcher from a trusted source,
+Git commit and clean tracked tree, all runtime inventory content including
+pinned dependencies and importable bytecode, OS trust and runtime file ACLs.
+The signed runtime digest binds that inventory to the specific paths and
+commit. No self-issued runtime receipt. Runtime snapshotting is review-only;
+the runtime verifier must see an exact match. Do not sign a snapshot until
+the independent pre-start checks have passed. In-process checks cannot
+establish that a compromised interpreter or same-user process is trustworthy.
 
-- Review exact commit and code-only diff; all synthetic tests must pass.
-- Verify owner consent and exact property, timezone, rights, API project and
-  quota/cost boundary. Separate independent security and release review.
-- Decide whether the current-profile risk is acceptable for a limited read
-  pilot. This is not approval of a general production runtime or any write.
-- Separate explicit release action; never toggle the generic transport or
-  validation flags. Keep STOP_ALL_READS until reviewed authorization.
-- Compare real report with UI; test failures and stop/rollback. No live
-  provider request, data reconciliation or release is claimed by this branch.
-- Stop the pilot and return to the unchanged baseline if acceptance fails;
-  owner can revoke the pilot OAuth grant when appropriate.
+Future approved invocation, from a normal owner terminal:
+    <absolute reviewed venv python.exe> -I -S -B <absolute reviewed checkout>\scripts\ga4_pilot_launcher.py --run
 
-Official contracts reviewed: https://developers.google.com/identity/protocols/oauth2/native-app
+No ambient PATH-selected Python, .pth processing, sitecustomize or user
+site, no bare module live execution. The launcher and runtime digest gate
+verify the exact import layout; source tree, detached HEAD, base runtime,
+venv and fixed OS PowerShell binary inventory are bound. Reviewers must
+verify the complete runtime trust boundary before signing; this is not an
+OS sandbox. The read-only operational Windows ACL audit is run before
+private live reads and at checkpoints. It checks the actual profile and
+required files, rejects unexpected owner/ACL principals, null DACL,
+non-Allow/conditional ACEs, unsafe links and reparse points. No ACL repair.
+A normal Windows system executable may have OS-managed hardlinks; its
+specific content remains bound. Do not interpret this as permission to
+accept hardlinked private inputs.
+
+### Principal and one-shot lifecycle
+
+After owner types READ plus the signed approval digest, PKCE S256 and
+state-protected loopback with a fresh nonce obtain only the exact grant.
+Google's discovery and fixed JWKS endpoints are used over TLS without
+redirects or proxies. Verify RS256 signature, issuer, audience/presenter,
+expiry/issued-at, nonce, access-token hash, and expected stable subject.
+No tokeninfo, unverified JWT claims or account-picker identity assumptions.
+No token persistence or refresh exchange. Raw identity/credential data is
+never returned. The existing separate connectivity diagnostic is unchanged.
+
+The global STOP_ALL_READS flag must be absent only following a separate
+reviewed authorized transition; this candidate never removes it. An
+exclusive private permanent consumed marker is created before opening the
+OAuth browser; concurrent and repeated runs are rejected, even after a
+failed or interrupted run. It is never automatically deleted. On success,
+denial, cancellation, exception or provider failure, re-arm the global stop
+without overwriting any operator stop. A hard kill/power failure may prevent
+finally; a present consumed marker blocks every subsequent attempt and the
+generic transports stay disabled. Restore the global stop manually after a
+crash and review the consumed record; no automatic retry/reuse. Do not
+clear it without a new independent release decision and preserved evidence.
+A stop cannot recall an already in-flight request. Check ACL, signed
+approval, lease, config and stop throughout, runtime before and after.
+Return summary only after the stop is re-armed and post-run checks succeed.
+
+## Remaining release gates
+
+CURRENT_PROFILE_GA4_RELEASED=False and TRUSTED_REVIEWER_KEY=None in this
+review candidate. Generic transport and validation remain false. No new
+credentials, scope or actual API access is authorized by this change.
+Complete independent review of exact new code, pinned synthetic tests,
+operational ACL and runtime proof, independent project/account/property
+role evidence, identity-scope consent and signature provisioning before a
+separate reviewed release and controlled stop transition. Real report,
+response quality and timezone, exact UI reconciliation and crash/recovery
+on the operational runtime remain NOT_RUN. No general production GO.
+
+Official contracts: https://developers.google.com/identity/openid-connect/openid-connect
+https://openid.net/specs/openid-connect-core-1_0.html
+https://developers.google.com/identity/protocols/oauth2/native-app
 https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport
-https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/ResponseMetaData

@@ -16,6 +16,9 @@ REQUIRED = {
     'test_approval_bridge.ApprovalContextTests.test_missing_crypto_fails_closed',
     'test_approval_bridge.ApprovalContextTests.test_payload_binds_exact_request_and_utf8_digest',
     'test_approval_bridge.ApprovalContextTests.test_baseline_scope_budgets_and_types',
+    'test_ga4_release_guard.ReleaseSignatureTests.test_signed_client_project_scope_and_expiry',
+    'test_ga4_release_guard.ReleaseSignatureTests.test_wrong_reviewer_key',
+    'test_ga4_release_guard.ReleaseSignatureTests.test_cryptographic_google_identity_and_negative_claims',
 }
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,7 +72,10 @@ def main():
     try:
         check_target()
         check_versions()
-        suite = unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_approval_bridge.py')
+        suite = unittest.TestSuite([
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_approval_bridge.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_release_guard.py'),
+        ])
         count = run_suite(suite)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
