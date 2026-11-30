@@ -47,7 +47,7 @@ def validate_acceptance(acceptance, commit, evidence, ctx, runtime, *, now=None)
               "config_sha256", "oauth_document_sha256", "project_id",
               "project_number", "subject_sha256", "project_evidence_sha256",
               "principal_evidence_sha256", "property_role_evidence_sha256",
-              "runtime_acceptance_sha256", "live_risk_acceptance_sha256",
+              "hsm_key_evidence_sha256", "runtime_acceptance_sha256", "live_risk_acceptance_sha256",
               "issued_at", "expires_at", "max_reports"}
     owner.need(type(acceptance) is dict and set(acceptance) == fields
                and type(acceptance["schema_version"]) is int

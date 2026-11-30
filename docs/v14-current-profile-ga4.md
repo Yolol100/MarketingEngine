@@ -278,14 +278,16 @@ or enable OAuth/provider transport.
 
 ## Owner-signed live technical acceptance
 
-The live single-report route accepts only a canonical, Ed25519-signed
-owner envelope, verified against OWNER_ACCEPTANCE_PUBLIC_KEY pinned in
-source. The private signing key is never generated, imported, or stored by
-MarketingEngine. The owner controls it outside this process (for example
-in the designated HSM). No key from the envelope, environment, local
-profile or CLI is trusted.
+The live single-report route accepts a canonical owner envelope signed
+by a Cloud KMS HSM key using ECDSA P-256 with SHA-256
+(EC_SIGN_P256_SHA256). Cloud KMS Ed25519 is software-only and must not be
+used where HSM protection is required. The private key is generated and
+retained by Cloud HSM, never by MarketingEngine. The source-pinned public
+key is a 65-byte X9.62 uncompressed P-256 point. The signed message is
+SHA-256 hashed before the Cloud KMS asymmetricSign operation; the returned
+DER ECDSA signature is encoded as lowercase hex in the envelope.
 
-Five separately protected owner-observation documents bind the Google
+Six separately protected owner-observation documents bind the Google
 Cloud project/OAuth client, verified stable Google subject, read-only GA4
 property role, exact live runtime/security disposition, and explicit
 same-user/live-risk decision. Every document has a source-artifact SHA-256,
@@ -296,9 +298,27 @@ main commit, CI evidence, runtime fingerprint, OAuth document, config,
 risk record, report scope, property and maximum one report.
 
 These are owner attestations of observed evidence, not Google-signed
-attestations. A public key is not provisioned in this candidate and no
-observation documents are present. Therefore OWNER_TECHNICAL_ACCEPTANCE
-remains fail-closed. The code does not create keys, fabricate evidence,
-perform Google API calls, enable transport or clear the stop. Provision
-the public key only after the owner exports it from their controlled key
-system, and provide the five real, source-backed observation documents.
+attestations. The application verifies the signed evidence hash and the
+owner's explicit HSM-attestation verification claim; it does not itself
+validate Google's HSM attestation certificate chain. The public key and
+six evidence documents are not yet provisioned. Therefore
+OWNER_TECHNICAL_ACCEPTANCE remains fail-closed.
+The helper scripts/ga4_owner_key_export.py accepts only a P-256 public PEM
+and emits the 65-byte uncompressed point as hex; it rejects private PEM
+and other curves.
+
+Use an owner-managed Google Cloud project and a dedicated key ring in
+europe-west4 (Netherlands), with purpose ASYMMETRIC_SIGN, algorithm
+EC_SIGN_P256_SHA256 and protection HSM. Keep project IDs, OAuth client IDs,
+key resource names and public-key bytes out of this public repository.
+The owner needs roles/cloudkms.publicKeyViewer on the key to export the
+public point and roles/cloudkms.signer to sign the owner envelope. The
+application only verifies signatures and does not need KMS credentials.
+Cloud KMS API enablement, billing verification and key creation are
+owner-controlled prerequisites. No key, API, IAM binding, OAuth grant,
+live transport or stop transition is created by this code change.
+
+HSM P-256 key versions are currently priced at USD 2.50/month per active
+version for the first 2,000 active versions, plus USD 0.03 per 10,000
+cryptographic operations. Confirm current pricing and billing treatment
+before provisioning.
