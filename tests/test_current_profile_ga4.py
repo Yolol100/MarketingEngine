@@ -183,14 +183,17 @@ class CurrentProfileGA4Tests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_runtime_gate_prevents_oauth(self):
-        with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
-             patch.object(pilot, "owner_terminal_ready", return_value=True), \
-             patch.object(gate, "require_launcher", side_effect=Blocked("GA4_EXACT_LAUNCHER_REQUIRED")), \
-             patch.object(pilot, "get_code") as auth, patch.object(pilot, "checkpoint") as check:
-            with self.assertRaisesRegex(Blocked, "GA4_EXACT_LAUNCHER_REQUIRED"):
-                pilot.run_once(Path("unused"), "x")
-            auth.assert_not_called()
-            check.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
+                 patch.object(pilot, "owner_terminal_ready", return_value=True), \
+                 patch.object(gate, "require_launcher", side_effect=Blocked("GA4_EXACT_LAUNCHER_REQUIRED")), \
+                 patch.object(pilot, "get_code") as auth, patch.object(pilot, "checkpoint") as check:
+                with self.assertRaisesRegex(Blocked, "GA4_EXACT_LAUNCHER_REQUIRED"):
+                    pilot.run_once(root, "x")
+                auth.assert_not_called()
+                check.assert_not_called()
+            self.assertTrue((root / "STOP_ALL_READS.flag").is_file())
 
     def test_complete_mock_flow_fixed_requests_and_no_token_output(self):
         grant = self.grant()
@@ -248,13 +251,58 @@ class CurrentProfileGA4Tests(unittest.TestCase):
 
     def test_noninteractive_terminal_blocks_before_auth(self):
         plan, digest = pilot.build_scope(POLICY)
-        with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
-             patch.object(pilot, "owner_terminal_ready", return_value=False), \
-             patch.object(pilot, "read_local") as local, patch.object(pilot, "get_code") as auth:
-            with self.assertRaisesRegex(Blocked, "OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED"):
-                pilot.run_once(Path("synthetic"), digest)
-            local.assert_not_called()
-            auth.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
+                 patch.object(pilot, "owner_terminal_ready", return_value=False), \
+                 patch.object(pilot, "read_local") as local, patch.object(pilot, "get_code") as auth:
+                with self.assertRaisesRegex(Blocked, "OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED"):
+                    pilot.run_once(root, digest)
+                local.assert_not_called()
+                auth.assert_not_called()
+            self.assertTrue((root / "STOP_ALL_READS.flag").is_file())
+
+    def test_main_rearms_stop_when_first_checkpoint_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
+                 patch.object(pilot, "profile_root", return_value=root), \
+                 patch.object(pilot, "read_local", return_value=POLICY), \
+                 patch.object(pilot, "_run_once_in_attempt", side_effect=Blocked("SYNTHETIC_PRELEASE_FAILURE")), \
+                 patch("sys.argv", ["ga4_pilot_launcher.py", "--run"]), \
+                 patch("builtins.print"):
+                self.assertEqual(pilot.main(), 2)
+            marker = root / "STOP_ALL_READS.flag"
+            self.assertTrue(marker.is_file())
+            self.assertEqual(marker.read_bytes(), b"GA4_ONE_SHOT_STOPPED\n")
+
+    def test_main_rearms_stop_when_policy_read_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
+                 patch.object(pilot, "profile_root", return_value=root), \
+                 patch.object(pilot, "read_local", side_effect=Blocked("SYNTHETIC_POLICY_FAILURE")), \
+                 patch.object(pilot, "_run_once_in_attempt") as run, \
+                 patch("sys.argv", ["ga4_pilot_launcher.py", "--run"]), \
+                 patch("builtins.print"):
+                self.assertEqual(pilot.main(), 2)
+            run.assert_not_called()
+            self.assertTrue((root / "STOP_ALL_READS.flag").is_file())
+
+    def test_main_preserves_existing_operator_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "STOP_ALL_READS.flag"
+            marker.write_bytes(b"operator-owned stop\\r\\n")
+            before = marker.read_bytes()
+            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
+                 patch.object(pilot, "profile_root", return_value=root), \
+                 patch.object(pilot, "read_local") as read, \
+                 patch("sys.argv", ["ga4_pilot_launcher.py", "--run"]), \
+                 patch("builtins.print"):
+                self.assertEqual(pilot.main(), 2)
+            read.assert_not_called()
+            self.assertEqual(marker.read_bytes(), before)
 
     def test_tls_initialization_remains_real_on_host(self):
         # The authorization seam must not falsify sys.platform for ssl/urllib.

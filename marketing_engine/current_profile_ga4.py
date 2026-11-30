@@ -156,6 +156,13 @@ def checkpoint(root, expected, *, accepted=None, runtime=False, leased=False):
 def run_once(root, expected):
     if CURRENT_PROFILE_GA4_RELEASED is not True:
         raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
+    with gate.live_attempt(root):
+        return _run_once_in_attempt(root, expected)
+
+
+def _run_once_in_attempt(root, expected):
+    if CURRENT_PROFILE_GA4_RELEASED is not True:
+        raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
     if not owner_terminal_ready():
         raise Blocked("OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED")
     gate.require_launcher()
@@ -240,12 +247,15 @@ def main():
             raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
         root = profile_root()
         if args.run:
-            gate.require_launcher()
-            gate.audit_profile(root)
-        policy = read_local(root / POLICY_NAME)
-        result = preview(policy)
-        if args.run:
-            result = run_once(root, result["scope_sha256"])
+            # The outer boundary includes policy read/preview and every
+            # pre-lease check. The stop is restored before any result is printed.
+            with gate.live_attempt(root):
+                policy = read_local(root / POLICY_NAME)
+                result = preview(policy)
+                result = _run_once_in_attempt(root, result["scope_sha256"])
+        else:
+            policy = read_local(root / POLICY_NAME)
+            result = preview(policy)
         print(json.dumps(result, sort_keys=True))
         return 0
     except HTTPError as exc:

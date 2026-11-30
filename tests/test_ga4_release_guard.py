@@ -99,6 +99,45 @@ class ReleaseGateTests(unittest.TestCase):
                 (root / "STOP_ALL_READS.flag").write_bytes(b"operator stop")
             self.assertEqual((root / "STOP_ALL_READS.flag").read_bytes(), b"operator stop")
 
+    def test_live_attempt_rearms_on_success_and_all_failure_types(self):
+        for exc in (None, Blocked("PRELEASE_FIXTURE"), TimeoutError(), KeyboardInterrupt()):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                if exc is None:
+                    with g.live_attempt(root):
+                        self.assertFalse((root / "STOP_ALL_READS.flag").exists())
+                else:
+                    with self.subTest(exc=type(exc).__name__), self.assertRaises(type(exc)):
+                        with g.live_attempt(root):
+                            raise exc
+                marker = root / "STOP_ALL_READS.flag"
+                self.assertTrue(marker.is_file())
+                self.assertEqual(marker.read_bytes(), b"GA4_ONE_SHOT_STOPPED\n")
+
+    def test_live_attempt_preserves_existing_operator_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "STOP_ALL_READS.flag"
+            marker.write_bytes(b"operator stop: preserve exact bytes\r\n")
+            before = marker.read_bytes()
+            with self.assertRaisesRegex(Blocked, "READS_STOPPED"):
+                with g.live_attempt(root):
+                    self.fail("existing operator stop must block entry")
+            self.assertEqual(marker.read_bytes(), before)
+
+    def test_live_attempt_preserves_stop_created_during_attempt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "STOP_ALL_READS.flag"
+            with g.live_attempt(root):
+                marker.write_bytes(b"operator stop created during run")
+            self.assertEqual(marker.read_bytes(), b"operator stop created during run")
+
+    def test_live_attempt_rejects_checkout_as_profile(self):
+        with self.assertRaisesRegex(Blocked, "PRIVATE_PATH_IN_CHECKOUT"):
+            with g.live_attempt(g.ROOT):
+                self.fail("repository must never be used as private profile")
+
     def test_acl_failure_is_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

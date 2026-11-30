@@ -116,14 +116,19 @@ The global STOP_ALL_READS flag must be absent only following a separate
 reviewed authorized transition; this candidate never removes it. An
 exclusive private permanent consumed marker is created before opening the
 OAuth browser; concurrent and repeated runs are rejected, even after a
-failed or interrupted run. It is never automatically deleted. Once the lease
-is entered, its finally path attempts to re-arm the global stop without
-overwriting an operator stop. The current candidate still has an unresolved
-pre-lease failure gap: checks can fail before that finally path is entered.
-A hard kill/power failure may also prevent finally. A present consumed
-marker blocks subsequent attempts; generic transports stay disabled. Restore the global stop manually after a
-crash and review the consumed record; no automatic retry/reuse. Do not
-clear it without a new independent release decision and preserved evidence.
+failed or interrupted run. It is never automatically deleted. An outer live
+attempt boundary now begins before policy loading, preview, ACL, approval,
+runtime and lease checks. If the stop is already present at entry, the attempt
+blocks without touching it. If it is absent following an authorized stop
+transition, the outer finally path re-arms it on success, pre-lease failure,
+cancellation, provider failure and postflight failure. Stop creation is
+exclusive and never overwrites an operator-created marker. The inner lease
+retains its own idempotent re-arm. A hard process kill or power failure may
+still prevent Python finally from running. A present consumed marker blocks
+subsequent attempts; generic transports stay disabled. Restore the global
+stop manually after a hard crash and review the consumed record; no automatic
+retry/reuse. Do not clear it without a new independent release decision and
+preserved evidence.
 A stop cannot recall an already in-flight request. Check ACL, signed
 approval, lease, config and stop throughout, runtime before and after.
 Return summary only after the stop is re-armed and post-run checks succeed.

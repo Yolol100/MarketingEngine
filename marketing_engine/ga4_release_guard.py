@@ -256,8 +256,16 @@ def verify_runtime(approval):
 
 
 def rearm_stop(root):
-    # Never delete or overwrite a stop, even a malformed entry.
-    path = Path(root) / CANCEL
+    # Never delete or overwrite an operator stop, including malformed entries.
+    root = private_path(root)
+    if stop_requested(root / "clients.json"):
+        return
+    try:
+        path = private_path(root / CANCEL, must_exist=False)
+    except Blocked:
+        if stop_requested(root / "clients.json"):
+            return
+        raise
     try:
         with path.open("xb") as f:
             f.write(b"GA4_ONE_SHOT_STOPPED\n")
@@ -265,7 +273,24 @@ def rearm_stop(root):
             os.fsync(f.fileno())
     except FileExistsError:
         pass
-    require(stop_requested(Path(root) / "clients.json"), "GA4_STOP_REARM_FAILED")
+    except OSError:
+        if not stop_requested(root / "clients.json"):
+            raise Blocked("GA4_STOP_REARM_FAILED") from None
+    require(stop_requested(root / "clients.json"), "GA4_STOP_REARM_FAILED")
+
+
+@contextmanager
+def live_attempt(root):
+    """Re-arm an operator-removed stop around every live preflight and run step."""
+    root = private_path(root)
+    require(root.is_dir(), "GA4_PRIVATE_ROOT_INVALID")
+    # A stop already present at entry is an explicit operator decision. Do not
+    # touch it or proceed. Only a previously absent marker is re-armed on exit.
+    require(not stop_requested(root / "clients.json"), "READS_STOPPED")
+    try:
+        yield
+    finally:
+        rearm_stop(root)
 
 
 def verify_lease(root, digest):
