@@ -8,13 +8,13 @@ from .export_check import _read_bound
 from . import transport
 
 ROUTES={
-    'ads.editor_aea':'review-editor-archive',
-    'ads.ad_preview':'review-final-evidence',
-    'ads.transparency':'review-final-evidence',
-    'ads.mutation_paused':'prepare-paused-campaign / validate-provider-request',
-    'research.gemini_grounding':'review-final-evidence',
-    'datamanager.conversions':'review-final-evidence / read-datamanager-status / prepare-provider-validation / validate-provider-request',
-    'datamanager.audiences':'review-final-evidence / read-datamanager-status / prepare-provider-validation / validate-provider-request',
+    'ads.editor_aea':'review-editor-archive / prepare-native-handoff / review-native-handoff',
+    'ads.ad_preview':'review-final-evidence / prepare-native-handoff / review-native-handoff',
+    'ads.transparency':'review-final-evidence / prepare-native-handoff / review-native-handoff',
+    'ads.mutation_paused':'prepare-paused-campaign / validate-provider-request / prepare-provider-intent',
+    'research.gemini_grounding':'review-final-evidence / prepare-gemini-request / review-gemini-usage',
+    'datamanager.conversions':'review-final-evidence / read-datamanager-status / prepare-provider-validation / validate-provider-request / prepare-provider-intent',
+    'datamanager.audiences':'review-final-evidence / read-datamanager-status / prepare-provider-validation / validate-provider-request / prepare-provider-intent',
     'reporting.looker':'looker-link',
     'ops.google_cloud_access':'cloud-access-plan / read-cloud-access',
 }

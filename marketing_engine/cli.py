@@ -29,6 +29,7 @@ from .evidence_review import OPERATIONS as EVIDENCE_OPERATIONS, review as review
 from .local_validation import compare_csv, runtime_health
 from . import final_routes as final
 from . import provider_validation as validation
+from . import candidate_handoff as handoff
 
 
 class JsonArgumentParser(argparse.ArgumentParser):
@@ -82,6 +83,18 @@ def main(argv=None):
         elif cmd=="prepare-paused-campaign":
             p.add_argument("--budget",required=True); p.add_argument("--name",required=True); p.add_argument("--confirm-nonpolitical",action="store_true")
         elif cmd=="read-cloud-access": p.add_argument("--confirm-plan",required=True)
+    for cmd in ("prepare-native-handoff", "review-native-handoff"):
+        p = report_args(commands, cmd, handoff.NATIVE, dates=False)
+        p.add_argument("--parameters", required=True)
+        p.add_argument("--archive")
+        if cmd == "review-native-handoff": p.add_argument("--capture", required=True)
+    for cmd in ("prepare-gemini-request", "review-gemini-usage"):
+        p = commands.add_parser(cmd)
+        p.add_argument("--config", required=True); p.add_argument("--client", required=True)
+        p.add_argument("--parameters", required=True)
+        if cmd == "review-gemini-usage": p.add_argument("--capture", required=True)
+    p = report_args(commands, "prepare-provider-intent", validation.OPERATIONS, dates=False)
+    p.add_argument("--parameters", required=True)
     for cmd in ("prepare-provider-validation","validate-provider-request"):
         p=report_args(commands,cmd,validation.OPERATIONS,dates=False)
         p.add_argument("--parameters",required=True)
@@ -170,6 +183,9 @@ def main(argv=None):
                       "manual_export_review_routes": sorted(MANUAL_OPERATIONS),
                       "local_evidence_review_routes": sorted(EVIDENCE_OPERATIONS),
                       "additional_candidate_routes": final.ROUTES,
+                      "offline_native_handoff_routes": sorted(handoff.NATIVE),
+                      "offline_gemini_request_plan": True,
+                      "offline_provider_intent_routes": sorted(validation.OPERATIONS),
                       "provider_validate_only_routes": sorted(validation.OPERATIONS),
                       "provider_validation_runtime":"BLOCKED_PENDING_INDEPENDENT_RELEASE",
                       "report_collection_runtime": "BLOCKED_PENDING_RELEASE",
@@ -205,6 +221,21 @@ def main(argv=None):
         elif a.command == "review-local-evidence":
             _, cfg = load_config(a.config)
             result = review_evidence(cfg,a.client,a.operation,a.capture,a.output)
+        elif a.command in ("prepare-native-handoff", "review-native-handoff", "prepare-gemini-request", "review-gemini-usage", "prepare-provider-intent"):
+            _, cfg = load_config(a.config)
+            params, _ = final.load_json(a.parameters)
+            if a.command == "prepare-native-handoff":
+                result = handoff.native_plan(cfg, a.client, a.operation, params, a.archive)
+            elif a.command == "review-native-handoff":
+                capture, _ = final.load_json(a.capture)
+                result = handoff.review_native(cfg, a.client, a.operation, params, capture, a.archive)
+            elif a.command == "prepare-gemini-request":
+                _, result = handoff.gemini_plan(cfg, a.client, params)
+            elif a.command == "review-gemini-usage":
+                capture, _ = final.load_json(a.capture)
+                result = handoff.review_gemini(cfg, a.client, params, capture)
+            else:
+                result = handoff.provider_intent(cfg, a.client, a.operation, params)
         elif a.command == "prepare-provider-validation":
             _,cfg=load_config(a.config)
             result=validation.prepare(cfg,a.client,a.operation,a.parameters)
