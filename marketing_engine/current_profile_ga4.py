@@ -1,0 +1,197 @@
+"""Review-only current-profile GA4 pilot. No runtime release or stored tokens."""
+import argparse
+import json
+import os
+import re
+import ssl
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
+
+from . import transport, provider_validation
+from .core import Blocked, build_plan, canonical, load_config, private_path, sha, stop_requested
+from .owner_connection_test import (
+    get_code, non_elevated_windows, request_json, token_grant, TOKEN_URL
+)
+from .preflight import AUTH, PROJECT, inspect_desktop_client, read_private_json
+
+# A separately reviewed release is required. No CLI/env/config override.
+CURRENT_PROFILE_GA4_RELEASED = False
+SCOPE = frozenset({AUTH["ga4"][1]})
+METRICS = ("sessions", "activeUsers", "keyEvents")
+POLICY_NAME = "ga4-pilot.json"
+
+
+def profile_root():
+    return private_path(Path(os.environ["LOCALAPPDATA"]) / "Webactueel" / "MarketingEngine")
+
+
+def read_local(path):
+    path = private_path(path)
+    if not path.is_file() or path.stat().st_nlink != 1:
+        raise Blocked("PRIVATE_INPUT_INVALID")
+    return read_private_json(path)
+
+
+def build_scope(policy):
+    keys = {"schema_version", "client", "project_id", "property_id", "start", "end", "reporting_timezone"}
+    if not isinstance(policy, dict) or set(policy) != keys or type(policy["schema_version"]) is not int or policy["schema_version"] != 1:
+        raise Blocked("PILOT_POLICY_INVALID")
+    if not isinstance(policy["client"], str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", policy["client"]):
+        raise Blocked("PILOT_POLICY_INVALID")
+    if not isinstance(policy["project_id"], str) or not PROJECT.fullmatch(policy["project_id"]):
+        raise Blocked("PILOT_PROJECT_INVALID")
+    prop = policy["property_id"]
+    if not isinstance(prop, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", prop):
+        raise Blocked("PILOT_PROPERTY_INVALID")
+    zone = policy["reporting_timezone"]
+    if not isinstance(zone, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+/-]{0,99}", zone):
+        raise Blocked("PILOT_TIMEZONE_INVALID")
+    cfg = {"schema_version": 1, "live_reads_enabled": False,
+           "clients": {policy["client"]: {"ga4_property_id": prop}}}
+    plan = build_plan(cfg, policy["client"], "ga4.summary", policy["start"], policy["end"])
+    a, b = [datetime.fromisoformat(x).date() for x in (plan.start, plan.end)]
+    if (b-a).days > 30 or b > datetime.now(timezone.utc).date() - timedelta(days=2):
+        raise Blocked("PILOT_PERIOD_NOT_COMPLETED_OR_TOO_LONG")
+    transport.verify_fixed_plan(plan)
+    return plan, sha({"policy": policy, "request_sha256": plan.digest, "scope": sorted(SCOPE)})
+
+
+def preview(policy):
+    p, digest = build_scope(policy)
+    return {"status": "CURRENT_PROFILE_GA4_PLAN_ONLY", "scope_sha256": digest,
+            "start": p.start, "end": p.end, "metrics": list(METRICS),
+            "release": "BLOCKED", "same_user_process_isolation": "NOT_PROVIDED",
+            "provider_access": "NOT_RUN", "tokens_persisted": False, "live_write_allowed": False}
+
+
+def guard(root, expected):
+    # The generic engine remains disabled. The same existing global stop applies.
+    if CURRENT_PROFILE_GA4_RELEASED is not True:
+        raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
+    if transport.REAL_TRANSPORT_RELEASED or provider_validation.VALIDATION_TRANSPORT_RELEASED:
+        raise Blocked("GENERIC_TRANSPORT_MUST_REMAIN_DISABLED")
+    config_path, cfg = load_config(root / "clients.json")
+    if stop_requested(config_path):
+        raise Blocked("READS_STOPPED")
+    if cfg["live_reads_enabled"] is not False:
+        raise Blocked("GENERIC_TRANSPORT_MUST_REMAIN_DISABLED")
+    policy = read_local(root / POLICY_NAME)
+    plan, digest = build_scope(policy)
+    if expected != digest:
+        raise Blocked("PILOT_SCOPE_CHANGED")
+    return policy, plan
+
+
+def summarize_report(plan, data, zone):
+    if not isinstance(data, dict) or "error" in data:
+        raise Blocked("UNEXPECTED_RESPONSE")
+    if data.get("dimensionHeaders") not in (None, []) or any(data.get(k) for k in ("totals", "maximums", "minimums", "nextPageToken")):
+        raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+    meta = data.get("metadata")
+    if not isinstance(meta, dict) or meta.get("timeZone") != zone:
+        raise Blocked("PILOT_TIMEZONE_UNVERIFIED")
+    headers = data.get("metricHeaders")
+    if not isinstance(headers, list) or any(not isinstance(h, dict) for h in headers) or [h.get("name") for h in headers] != list(METRICS):
+        raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+    if type(data.get("rowCount")) is not int or data["rowCount"] not in (0, 1):
+        raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+    rows = data.get("rows")
+    if rows is not None and (not isinstance(rows, list) or len(rows) != data["rowCount"]):
+        raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+    if rows is None and data["rowCount"] != 0:
+        raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+    if rows and (not isinstance(rows[0], dict) or rows[0].get("dimensionValues") not in (None, [])):
+        raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+    result = transport.summarize(plan, data)
+    restrictions = meta.get("schemaRestrictionResponse")
+    truncation = meta.get("dataTruncationReasons")
+    if restrictions is not None and not isinstance(restrictions, dict):
+        raise Blocked("UNEXPECTED_RESPONSE")
+    if truncation is not None and not isinstance(truncation, list):
+        raise Blocked("UNEXPECTED_RESPONSE")
+    if restrictions or truncation or meta.get("emptyReason"):
+        result["report_quality"] = "LIMITATION_INDICATED"
+    if result["data_status"] != "DATA":
+        result["report_quality"] = "EMPTY_NOT_ZERO"
+    return result
+
+
+def run_once(root, expected):
+    policy, plan = guard(root, expected)
+    if sys.platform != "win32" or not sys.stdin.isatty() or not sys.stdout.isatty() or not non_elevated_windows():
+        raise Blocked("OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED")
+    # Reuse the existing reviewed PKCE/loopback implementation; never persist or reuse a refresh token.
+    client_doc = read_local(root / "oauth-desktop.json")
+    inspect_desktop_client(client_doc, policy["project_id"])
+    print("One-time GA4 report: property " + plan.target + ", " + plan.start + " to " + plan.end)
+    print("Same-user process isolation is NOT provided. No Ads or writes. No persistent tokens.")
+    if input("Enter READ " + expected + " or Enter to cancel: ") != "READ " + expected:
+        raise Blocked("OWNER_CONSENT_DENIED")
+    guard(root, expected)
+    client = client_doc["installed"]
+    opener = build_opener(ProxyHandler({}), transport.NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
+    code, verifier, redirect = get_code(client, SCOPE)
+    guard(root, expected)
+    body = urlencode({"client_id": client["client_id"], "client_secret": client["client_secret"],
+                      "code": code, "code_verifier": verifier, "redirect_uri": redirect,
+                      "grant_type": "authorization_code"}).encode("ascii")
+    response = request_json(opener, Request(TOKEN_URL, data=body, method="POST",
+                            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}))
+    token, granted = token_grant(response, SCOPE)
+    del response, body, code, verifier, client, client_doc
+    if granted != SCOPE:
+        raise Blocked("UNEXPECTED_GRANTED_SCOPES")
+    policy, plan = guard(root, expected)
+    transport.verify_fixed_plan(plan)
+    # Exactly the fixed read-only runReport POST, no user-supplied URL or fields.
+    req = Request(plan.url, data=canonical(plan.body), method="POST",
+                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json"})
+    data = request_json(opener, req, timeout=30)
+    del req, token
+    guard(root, expected)
+    summary = summarize_report(plan, data, policy["reporting_timezone"])
+    del data
+    guard(root, expected)
+    # Local interactive terminal only; no raw payload or file output.
+    return {"status": "OWNER_GA4_REPORT_NOT_INDEPENDENT_QA", "scope_sha256": expected,
+            "summary": summary, "tokens_persisted": False, "live_write_allowed": False,
+            "same_user_process_isolation": "NOT_PROVIDED"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", action="store_true", help="blocked in this review candidate")
+    args = parser.parse_args()
+    try:
+        if args.run and not CURRENT_PROFILE_GA4_RELEASED:
+            raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
+        root = profile_root()
+        policy = read_local(root / POLICY_NAME)
+        result = preview(policy)
+        if args.run:
+            result = run_once(root, result["scope_sha256"])
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    except HTTPError as exc:
+        code = exc.code
+        exc.close()
+        print(json.dumps({"status": {401: "AUTH_EXPIRED", 403: "ACCESS_DENIED", 429: "QUOTA_EXCEEDED"}.get(code, "PROVIDER_HTTP_ERROR")}))
+    except (URLError, TimeoutError, OSError):
+        print('{"status":"NETWORK_OR_LOCAL_ERROR"}')
+    except Blocked as exc:
+        # Existing helpers use only sanitized codes; do not print unknown exceptions.
+        code = str(exc)
+        print(json.dumps({"status": code if re.fullmatch(r"[A-Z0-9_]{1,80}", code) else "PILOT_BLOCKED"}))
+    except KeyboardInterrupt:
+        print('{"status":"CANCELLED"}')
+    except Exception:
+        print('{"status":"PILOT_BLOCKED"}')
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

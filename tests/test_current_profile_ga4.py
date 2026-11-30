@@ -1,0 +1,134 @@
+"""Offline fixtures only. No real auth, customer IDs or provider requests."""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from marketing_engine import current_profile_ga4 as pilot
+from marketing_engine.core import Blocked
+
+POLICY = {"schema_version": 1, "client": "example", "project_id": "synthetic-project",
+          "property_id": "123456", "start": "2026-01-01", "end": "2026-01-27", "reporting_timezone": "Europe/Amsterdam"}
+REPLY = {"metricHeaders": [{"name": n} for n in pilot.METRICS],
+         "rowCount": 1, "rows": [{"metricValues": [{"value": "120"}, {"value": "95"}, {"value": "8.5"}]}],
+         "metadata": {"timeZone": "Europe/Amsterdam", "subjectToThresholding": False,
+                      "dataLossFromOtherRow": False, "samplingMetadatas": []}}
+
+
+class CurrentProfileGA4Tests(unittest.TestCase):
+    def test_release_default_and_preview(self):
+        self.assertFalse(pilot.CURRENT_PROFILE_GA4_RELEASED)
+        p = pilot.preview(POLICY)
+        self.assertEqual(p["release"], "BLOCKED")
+        self.assertEqual(p["metrics"], list(pilot.METRICS))
+        self.assertNotIn(POLICY["property_id"], json.dumps(p))
+        self.assertNotIn(POLICY["project_id"], json.dumps(p))
+
+    def test_release_blocks_before_local_io_or_auth(self):
+        with patch.object(pilot, "load_config") as cfg, patch.object(pilot, "get_code") as auth:
+            with self.assertRaisesRegex(Blocked, "CURRENT_PROFILE_GA4_NOT_RELEASED"):
+                pilot.run_once(Path("not-accessed"), "x")
+            cfg.assert_not_called()
+            auth.assert_not_called()
+
+    def test_scope_digest_binds_each_field(self):
+        _, digest = pilot.build_scope(POLICY)
+        for k, v in (("client", "other"), ("property_id", "999999"), ("project_id", "other-project"),
+                     ("start", "2026-01-02"), ("end", "2026-01-26"), ("reporting_timezone", "Europe/London")):
+            with self.subTest(field=k):
+                self.assertNotEqual(digest, pilot.build_scope(dict(POLICY, **{k:v}))[1])
+
+    def test_invalid_policy(self):
+        for changes in ({"operation": "ads.summary"}, {"property_id": "0"}, {"property_id": "1:mutate"},
+                        {"schema_version": True}, {"end": "2999-01-01"}, {"end": "2026-02-15"},
+                        {"client": "bad/path"}, {"reporting_timezone": ""}):
+            with self.subTest(changes=changes), self.assertRaises(Blocked):
+                pilot.build_scope(dict(POLICY, **changes))
+
+    def test_exact_request(self):
+        plan, _ = pilot.build_scope(POLICY)
+        self.assertEqual(plan.url, "https://analyticsdata.googleapis.com/v1beta/properties/123456:runReport")
+        self.assertEqual(plan.method, "POST")
+        self.assertEqual(plan.body, {"dateRanges": [{"startDate": POLICY["start"], "endDate": POLICY["end"]}],
+                                    "metrics": [{"name": n} for n in pilot.METRICS], "limit": "1"})
+
+    def test_stop_and_scope_drift_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = {"schema_version": 1, "live_reads_enabled": False, "clients": {"example": {"ga4_property_id": "0"}}}
+            (root / "clients.json").write_text(json.dumps(cfg), encoding="utf-8")
+            (root / pilot.POLICY_NAME).write_text(json.dumps(POLICY), encoding="utf-8")
+            _, digest = pilot.build_scope(POLICY)
+            # Only in-process synthetic guard test; no provider transport is invoked.
+            with patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True):
+                marker = root / "STOP_ALL_READS.flag"
+                marker.touch()
+                with self.assertRaisesRegex(Blocked, "READS_STOPPED"):
+                    pilot.guard(root, digest)
+                marker.unlink()
+                self.assertEqual(pilot.guard(root, digest)[1].target, POLICY["property_id"])
+                with self.assertRaisesRegex(Blocked, "PILOT_SCOPE_CHANGED"):
+                    pilot.guard(root, "wrong")
+                cfg["live_reads_enabled"] = True
+                (root / "clients.json").write_text(json.dumps(cfg), encoding="utf-8")
+                with self.assertRaisesRegex(Blocked, "GENERIC_TRANSPORT_MUST_REMAIN_DISABLED"):
+                    pilot.guard(root, digest)
+
+    def test_report(self):
+        plan, _ = pilot.build_scope(POLICY)
+        out = pilot.summarize_report(plan, copy.deepcopy(REPLY), POLICY["reporting_timezone"])
+        self.assertEqual((out["sessions"], out["active_users"], out["key_events"]), (120, 95, 8.5))
+        self.assertEqual(out["report_quality"], "NO_LISTED_FLAGS")
+
+    def test_wrong_shape_timezone_and_partial(self):
+        plan, _ = pilot.build_scope(POLICY)
+        for changes in ({"rowCount": 2}, {"rowCount": True}, {"rows": None},
+                        {"metricHeaders": []}, {"metadata": {"timeZone": "Asia/Tokyo"}},
+                        {"metadata": {}}, {"dimensionHeaders": [{"name": "date"}]},
+                        {"nextPageToken": "synthetic"}, {"totals": [{"metricValues": []}]}):
+            with self.subTest(changes=changes), self.assertRaises(Blocked):
+                pilot.summarize_report(plan, dict(REPLY, **changes), POLICY["reporting_timezone"])
+
+    def test_empty_does_not_become_zero(self):
+        plan, _ = pilot.build_scope(POLICY)
+        data = dict(REPLY, rowCount=0, rows=[])
+        out = pilot.summarize_report(plan, data, POLICY["reporting_timezone"])
+        self.assertEqual(out["report_quality"], "EMPTY_NOT_ZERO")
+        self.assertNotIn("sessions", out)
+
+    def test_quality_limits(self):
+        plan, _ = pilot.build_scope(POLICY)
+        for extra in ({"subjectToThresholding": True}, {"dataTruncationReasons": ["SYNTHETIC"]},
+                      {"schemaRestrictionResponse": {"activeMetricRestrictions": [{"metricName": "sessions"}]}}):
+            with self.subTest(extra=extra):
+                data = dict(REPLY, metadata=dict(REPLY["metadata"], **extra))
+                self.assertEqual(pilot.summarize_report(plan, data, POLICY["reporting_timezone"])["report_quality"], "LIMITATION_INDICATED")
+
+    def test_owner_cancel_prevents_oauth(self):
+        plan, digest = pilot.build_scope(POLICY)
+        with patch.object(pilot, "guard", return_value=(POLICY, plan)), patch.object(pilot.sys, "platform", "win32"), \
+             patch.object(pilot.sys.stdin, "isatty", return_value=True), patch.object(pilot.sys.stdout, "isatty", return_value=True), \
+             patch.object(pilot, "non_elevated_windows", return_value=True), patch.object(pilot, "read_local", return_value={}), \
+             patch.object(pilot, "inspect_desktop_client"), patch("builtins.input", return_value=""), \
+             patch("builtins.print"), patch.object(pilot, "get_code") as auth:
+            with self.assertRaisesRegex(Blocked, "OWNER_CONSENT_DENIED"):
+                pilot.run_once(Path("synthetic"), digest)
+            auth.assert_not_called()
+
+    def test_stop_after_consent_prevents_token_exchange(self):
+        plan, digest = pilot.build_scope(POLICY)
+        with patch.object(pilot, "guard", side_effect=[(POLICY,plan),(POLICY,plan),Blocked("READS_STOPPED")]), \
+             patch.object(pilot.sys, "platform", "win32"), patch.object(pilot.sys.stdin, "isatty", return_value=True), \
+             patch.object(pilot.sys.stdout, "isatty", return_value=True), patch.object(pilot, "non_elevated_windows", return_value=True), \
+             patch.object(pilot, "read_local", return_value={"installed":{}}), patch.object(pilot, "inspect_desktop_client"), \
+             patch("builtins.input", return_value="READ "+digest), patch("builtins.print"), \
+             patch.object(pilot, "build_opener"), patch.object(pilot, "get_code", return_value=("code","verifier","redirect")), \
+             patch.object(pilot, "request_json") as request:
+            with self.assertRaisesRegex(Blocked, "READS_STOPPED"):
+                pilot.run_once(Path("synthetic"),digest)
+            request.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

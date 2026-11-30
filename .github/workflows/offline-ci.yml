@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'pilot/v14-production']
+    branches: [main, 'pilot/v14-production', 'pilot/v14-current-profile-ga4']
 
 permissions:
   contents: read
