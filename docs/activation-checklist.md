@@ -13,7 +13,7 @@ a synthetic trace or a successful browser fixture cannot authorize an account.
 | Live read release | BLOCKED by code until reviewed isolation/access contract | Controller + independent QA |
 | WordPress bridge | NOT_RUN; existing connector, exact site identity and read-only canary; never duplicate connector | WordPress owner |
 | Site tracking | NOT_RUN; real authorized staging, owner-defined consent policy, Tag Assistant, GA4 DebugView, backend verification, no production test events | QA / Ads / WordPress |
-| Write executor | BLOCKED; no mutating operation, signing service or rollback executor implemented; offline replay component only (see replay-guard.md) | Controller + engineering |
+| Write executor | BLOCKED; no mutating operation, signing service or rollback executor implemented; offline replay and signature bridge only (see replay-guard.md and approval-bridge.md) | Controller + engineering |
 | Scheduled monitoring | NOT_RUN; scheduler, heartbeat, read-only alerts, no spend guarantee | Owner / operations |
 
 ## Reuse instead of policy duplication
