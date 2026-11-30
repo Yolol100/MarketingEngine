@@ -42,11 +42,12 @@ are not valid for the changed scope or commit.
 
 ### Signed independent release record
 
-ga4-release.json is a private envelope signed with an independently
-provisioned Ed25519 reviewer key, using core.canonical of every field except
-signature_b64. The signature binds the policy scope digest, exact config,
-client ID and OAuth document digests, independently verified Cloud project
-association, expected stable Google subject, exact commit and runtime
+ga4-release.json schema version 2 is a private envelope signed with an
+independently provisioned Ed25519 reviewer key, using core.canonical of every
+field except signature_b64. Version 1 envelopes are rejected. The signature
+binds the policy scope digest, exact config, client ID and OAuth document
+digests, explicit Console-observed project_id and project_number, independent
+project evidence digest, expected stable Google subject, exact commit and runtime
 inventory, evidence digests and explicit approval of identity scope and
 same-user risk. TTL <=30 minutes; max_reports=1; one unique approval ID.
 See ga4_release_guard.FIELDS for the strict schema. No signer, actual trust
@@ -55,7 +56,15 @@ verify evidence independently (Cloud Console client/project association,
 authorized Google principal and GA4 property role, actual runtime contents,
 review and consent); signing an arbitrary local self-attestation is not
 acceptable. Evidence digests are references, not proof of those checks.
-No trust-on-first-use and no local-file or CLI override of the reviewer key.
+The verifier compares the signed project ID to the fixed policy and, for this
+restricted desktop-client format, checks the signed positive decimal project
+number against the exact client's numeric prefix. This consistency check is
+not an authoritative Google association by itself: the reviewer must verify
+the actual client in the selected project's Console client list and record
+the project ID/number from independent Console evidence, not infer either
+from the locally editable OAuth file or the prefix. No broader scope is
+requested for project lookup. No trust-on-first-use and no local-file or CLI
+override of the reviewer key.
 
 ### Runtime and ACL
 

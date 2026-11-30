@@ -29,9 +29,10 @@ TOKEN = "fixture-access-token"
 
 
 def approval():
-    return {"schema_version": 1, "approval_id": "a" * 32, "scope_sha256": SCOPE,
+    return {"schema_version": 2, "approval_id": "a" * 32, "scope_sha256": SCOPE,
         "config_sha256": sha(CFG), "oauth_client_sha256": g.digest_text(DOC["installed"]["client_id"]),
         "oauth_document_sha256": sha(DOC), "project_evidence_sha256": "2" * 64,
+        "project_id": PROJECT, "project_number": "123456",
         "subject_sha256": g.subject_digest(SUB), "principal_evidence_sha256": "3" * 64,
         "review_evidence_sha256": "4" * 64, "commit": "5" * 40, "runtime_sha256": "6" * 64,
         "issued_at": NOW, "expires_at": NOW + 900, "identity_scope_approved": True,
@@ -167,7 +168,29 @@ class ReleaseSignatureTests(unittest.TestCase):
                 doc["installed"][changed] = "654321-other.apps.googleusercontent.com" if changed=="client_id" else "changed"
                 with self.subTest(changed=changed), self.assertRaises(Blocked):
                     g.verify_approval(record, SCOPE, CFG, doc, PROJECT, now=NOW)
+            # A syntactically valid, freshly signed association must still
+            # agree with both the approved project and exact client.
+            for field, value in (("project_id", "different-project"), ("project_number", "654321")):
+                with self.subTest(field=field), self.assertRaisesRegex(Blocked, "GA4_PROJECT_ASSOCIATION_MISMATCH"):
+                    g.verify_approval(self.signed(dict(approval(), **{field: value})),
+                                      SCOPE, CFG, DOC, PROJECT, now=NOW)
+            for number in (None, True, 123456, "", "0123456", "-1", "9223372036854775808", "1"*20):
+                with self.subTest(number=number), self.assertRaisesRegex(Blocked, "GA4_PROJECT_EVIDENCE_INVALID"):
+                    g.verify_approval(self.signed(dict(approval(), project_number=number)),
+                                      SCOPE, CFG, DOC, PROJECT, now=NOW)
+            # Relabeling a local OAuth document and recomputing its digest
+            # cannot substitute a different project for the signed association.
+            relabeled = copy.deepcopy(DOC)
+            relabeled["installed"]["project_id"] = "different-project"
+            wrong = self.signed(dict(approval(), oauth_document_sha256=sha(relabeled)))
+            with self.assertRaisesRegex(Blocked, "GA4_PROJECT_ASSOCIATION_MISMATCH"):
+                g.verify_approval(wrong, SCOPE, CFG, relabeled, "different-project", now=NOW)
+            legacy = dict(approval(), schema_version=1)
+            del legacy["project_id"], legacy["project_number"]
+            with self.assertRaisesRegex(Blocked, "GA4_APPROVAL_INVALID"):
+                g.verify_approval(self.signed(legacy), SCOPE, CFG, DOC, PROJECT, now=NOW)
             for item in (dict(record, commit="f"*40), dict(record, subject_sha256="0"*64),
+                         dict(record, project_number="654321"),
                          dict(record, identity_scope_approved=False)):
                 with self.assertRaises(Blocked):
                     g.verify_approval(item, SCOPE, CFG, DOC, PROJECT, now=NOW)

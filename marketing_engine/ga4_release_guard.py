@@ -41,6 +41,7 @@ HEX64 = re.compile(r"[a-f0-9]{64}")
 FIELDS = {
     "schema_version", "approval_id", "scope_sha256", "config_sha256",
     "oauth_client_sha256", "oauth_document_sha256", "project_evidence_sha256",
+    "project_id", "project_number",
     "subject_sha256", "principal_evidence_sha256", "review_evidence_sha256",
     "commit", "runtime_sha256", "issued_at", "expires_at", "identity_scope_approved",
     "same_user_risk_accepted", "max_reports", "signature_b64",
@@ -66,7 +67,7 @@ def verify_approval(approval, scope_digest, config, client_doc, project, *, now=
     require(type(TRUSTED_REVIEWER_KEY) is bytes and len(TRUSTED_REVIEWER_KEY) == 32,
             "GA4_TRUST_ANCHOR_NOT_PROVISIONED")
     require(isinstance(approval, dict) and set(approval) == FIELDS and
-            type(approval["schema_version"]) is int and approval["schema_version"] == 1,
+            type(approval["schema_version"]) is int and approval["schema_version"] == 2,
             "GA4_APPROVAL_INVALID")
     for name in FIELDS:
         if name.endswith("_sha256"):
@@ -75,6 +76,10 @@ def verify_approval(approval, scope_digest, config, client_doc, project, *, now=
     require(isinstance(approval["commit"], str) and re.fullmatch(r"[a-f0-9]{40}", approval["commit"]) and
             isinstance(approval["approval_id"], str) and re.fullmatch(r"[a-f0-9]{32}", approval["approval_id"]),
             "GA4_APPROVAL_INVALID")
+    number = approval["project_number"]
+    require(isinstance(approval["project_id"], str)
+            and isinstance(number, str) and re.fullmatch(r"[1-9][0-9]{0,18}", number)
+            and int(number) <= 9223372036854775807, "GA4_PROJECT_EVIDENCE_INVALID")
     require(approval["identity_scope_approved"] is True and approval["same_user_risk_accepted"] is True
             and type(approval["max_reports"]) is int and approval["max_reports"] == 1,
             "GA4_APPROVAL_SCOPE_INVALID")
@@ -100,8 +105,15 @@ def verify_approval(approval, scope_digest, config, client_doc, project, *, now=
     inspect_desktop_client(client_doc, project)
     require(approval["scope_sha256"] == scope_digest and approval["config_sha256"] == sha(config),
             "GA4_APPROVAL_SCOPE_MISMATCH")
-    require(approval["oauth_client_sha256"] == digest_text(client_doc["installed"]["client_id"])
+    client_id = client_doc["installed"]["client_id"]
+    require(approval["oauth_client_sha256"] == digest_text(client_id)
             and approval["oauth_document_sha256"] == sha(client_doc), "GA4_OAUTH_CLIENT_MISMATCH")
+    # Explicit, signed Console observations bind the independent reviewer's
+    # association to this exact project and client. For this restricted desktop
+    # format, also require the observed numeric prefix to agree. A prefix alone
+    # never establishes Google-side provenance or replaces the trusted signature.
+    require(approval["project_id"] == project
+            and client_id.split("-", 1)[0] == number, "GA4_PROJECT_ASSOCIATION_MISMATCH")
     return sha(approval)
 
 
