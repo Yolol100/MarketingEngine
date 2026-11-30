@@ -52,6 +52,26 @@ jobs:
           "$py" -m pip --isolated install --disable-pip-version-check --no-cache-dir --no-index --only-binary=:all: --require-hashes --no-deps -r requirements-browser-win-py311.lock
           "$py" -m pip check
           "$py" -m marketing_engine browser-fixture
+      - name: Native Task Scheduler XML validation (no registration)
+        if: matrix.os == 'windows-latest' && matrix.python == '3.11'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $raw = & python -c 'import json,sys,time; from pathlib import Path; from scripts.windows_monitor_task import build_plan; print(json.dumps(build_plan(str(Path.cwd()),sys.argv[1],"a"*40,"b"*32,int(time.time()))))' $sid
+          if ($LASTEXITCODE -ne 0) { throw 'TASK_FIXTURE_GENERATION_FAILED' }
+          $plan = $raw | ConvertFrom-Json
+          if ($plan.tasks.Count -ne 2) { throw 'TASK_FIXTURE_COUNT_MISMATCH' }
+          try {
+            $service = New-Object -ComObject Schedule.Service
+            $service.Connect()
+            $folder = $service.GetFolder('\')
+            foreach ($task in $plan.tasks) {
+              # TASK_VALIDATE_ONLY (1), not TASK_CREATE, with interactive token (3).
+              $null = $folder.RegisterTask($task.task_name, $task.xml, 1, $sid, $null, 3, $null)
+            }
+          } catch { throw 'TASK_SCHEDULER_VALIDATE_ONLY_FAILED' }
+          Write-Output 'SYNTHETIC_TASK_XML_VALIDATED count=2 registration=NOT_RUN production=BLOCKED'
       - name: Candidate capabilities
         run: python -m marketing_engine capabilities
       - name: Local runtime inventory

@@ -46,3 +46,7 @@ capacity monitoring are required before continuous use. Never delete records
 solely to suppress a warning. Separate installation, heartbeat and actual
 alert-delivery tests remain NOT_RUN. No Google API calls, monitoring of spend,
 or automatic campaign pauses. Production remains BLOCKED.
+
+The RC15 Windows integration generates a bounded seven-day local pilot with two
+Task Scheduler definitions: [Windows monitoring pilot](windows-monitoring-pilot.md).
+Generation and native syntax validation do not register or run tasks.
