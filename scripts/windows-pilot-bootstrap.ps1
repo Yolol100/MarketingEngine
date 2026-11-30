@@ -30,8 +30,10 @@ try {
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw 'REPARSE_PATH_BLOCKED'
             }
-            if ($item.PSIsContainer) { $item = $item.Parent }
-            else { $item = $item.Directory }
+            # Parent/Directory returns raw FileSystemInfo without provider-added PSIsContainer.
+            if ($item -is [IO.DirectoryInfo]) { $item = $item.Parent }
+            elseif ($item -is [IO.FileInfo]) { $item = $item.Directory }
+            else { throw 'LOCAL_FILESYSTEM_ITEM_REQUIRED' }
         }
     }
     Assert-LocalPath $root
