@@ -63,6 +63,14 @@ observation, blocked service workers, DNS restrictions and a fresh browser
 sandbox are defense in depth, not proof of OS-level browser-process egress
 isolation. Hosted CI does not establish local MSI acceptance or real tracking.
 
+## Owner-operated Windows acceptance
+
+Use the combined read-only acceptance runner in [windows-acceptance.md](windows-acceptance.md)
+after provisioning the synthetic current-user profile and pinned project-local
+virtual environment separately. The runner verifies the exact reviewed commit,
+local root ACL, required regression tests, Chrome fixture and watchdog; it does
+not prove dedicated identity, scheduler, or provider access.
+
 ## Current-profile alternative
 
 A current-user synthetic-only setup can satisfy offline development readiness.
