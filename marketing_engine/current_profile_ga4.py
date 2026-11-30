@@ -129,9 +129,14 @@ def summarize_report(plan, data, zone):
     return result
 
 
+def owner_terminal_ready():
+    return (sys.platform == "win32" and sys.stdin.isatty()
+            and sys.stdout.isatty() and non_elevated_windows())
+
+
 def run_once(root, expected):
     policy, plan = guard(root, expected)
-    if sys.platform != "win32" or not sys.stdin.isatty() or not sys.stdout.isatty() or not non_elevated_windows():
+    if not owner_terminal_ready():
         raise Blocked("OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED")
     # Reuse the existing reviewed PKCE/loopback implementation; never persist or reuse a refresh token.
     client_doc = read_local(root / "oauth-desktop.json")

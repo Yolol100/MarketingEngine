@@ -107,9 +107,7 @@ class CurrentProfileGA4Tests(unittest.TestCase):
 
     def test_owner_cancel_prevents_oauth(self):
         plan, digest = pilot.build_scope(POLICY)
-        with patch.object(pilot, "guard", return_value=(POLICY, plan)), patch.object(pilot.sys, "platform", "win32"), \
-             patch.object(pilot.sys.stdin, "isatty", return_value=True), patch.object(pilot.sys.stdout, "isatty", return_value=True), \
-             patch.object(pilot, "non_elevated_windows", return_value=True), patch.object(pilot, "read_local", return_value={}), \
+        with patch.object(pilot, "guard", return_value=(POLICY, plan)), patch.object(pilot, "owner_terminal_ready", return_value=True), patch.object(pilot, "read_local", return_value={}), \
              patch.object(pilot, "inspect_desktop_client"), patch("builtins.input", return_value=""), \
              patch("builtins.print"), patch.object(pilot, "get_code") as auth:
             with self.assertRaisesRegex(Blocked, "OWNER_CONSENT_DENIED"):
@@ -119,8 +117,7 @@ class CurrentProfileGA4Tests(unittest.TestCase):
     def test_stop_after_consent_prevents_token_exchange(self):
         plan, digest = pilot.build_scope(POLICY)
         with patch.object(pilot, "guard", side_effect=[(POLICY,plan),(POLICY,plan),Blocked("READS_STOPPED")]), \
-             patch.object(pilot.sys, "platform", "win32"), patch.object(pilot.sys.stdin, "isatty", return_value=True), \
-             patch.object(pilot.sys.stdout, "isatty", return_value=True), patch.object(pilot, "non_elevated_windows", return_value=True), \
+             patch.object(pilot, "owner_terminal_ready", return_value=True), \
              patch.object(pilot, "read_local", return_value={"installed":{}}), patch.object(pilot, "inspect_desktop_client"), \
              patch("builtins.input", return_value="READ "+digest), patch("builtins.print"), \
              patch.object(pilot, "build_opener"), patch.object(pilot, "get_code", return_value=("code","verifier","redirect")), \
@@ -142,8 +139,7 @@ class CurrentProfileGA4Tests(unittest.TestCase):
         plan, digest = pilot.build_scope(POLICY)
         client = {"installed": {"client_id":"synthetic-client", "client_secret":"synthetic-secret"}}
         with patch.object(pilot, "guard", return_value=(POLICY,plan), side_effect=guard_effect), \
-             patch.object(pilot.sys, "platform", "win32"), patch.object(pilot.sys.stdin, "isatty", return_value=True), \
-             patch.object(pilot.sys.stdout, "isatty", return_value=True), patch.object(pilot, "non_elevated_windows", return_value=True), \
+             patch.object(pilot, "owner_terminal_ready", return_value=True), \
              patch.object(pilot, "read_local", return_value=client), patch.object(pilot, "inspect_desktop_client"), \
              patch("builtins.input", return_value="READ "+digest), patch("builtins.print"), \
              patch.object(pilot, "build_opener"), patch.object(pilot, "get_code", return_value=("code","verifier","http://127.0.0.1:12345/")) as code_flow, \
@@ -210,6 +206,31 @@ class CurrentProfileGA4Tests(unittest.TestCase):
         out,calls = self.simulate_owner([grant,TimeoutError()],expected_error=TimeoutError)
         self.assertIsNone(out)
         self.assertEqual(len(calls),2)
+
+
+
+    def test_noninteractive_terminal_blocks_before_auth(self):
+        plan, digest = pilot.build_scope(POLICY)
+        with patch.object(pilot, "guard", return_value=(POLICY, plan)), \
+             patch.object(pilot, "owner_terminal_ready", return_value=False), \
+             patch.object(pilot, "read_local") as local, patch.object(pilot, "get_code") as auth:
+            with self.assertRaisesRegex(Blocked, "OWNER_INTERACTIVE_WINDOWS_TERMINAL_REQUIRED"):
+                pilot.run_once(Path("synthetic"), digest)
+            local.assert_not_called()
+            auth.assert_not_called()
+
+    def test_tls_initialization_remains_real_on_host(self):
+        # The authorization seam must not falsify sys.platform for ssl/urllib.
+        import ssl
+        import sys
+        host_platform = sys.platform
+        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),
+                 "token_type":"Bearer"}
+        with patch.object(pilot.ssl, "create_default_context", wraps=ssl.create_default_context) as tls:
+            result, _ = self.simulate_owner([grant,copy.deepcopy(REPLY)])
+            tls.assert_called_once()
+        self.assertEqual(sys.platform, host_platform)
+        self.assertEqual(result["summary"]["sessions"],120)
 
 
 
