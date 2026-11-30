@@ -271,7 +271,11 @@ class CurrentProfileGA4Tests(unittest.TestCase):
         for status in (401,403,429,503):
             grant = self.grant()
             with self.subTest(status=status):
-                out,calls = self.simulate_owner([grant,HTTPError("https://analyticsdata.googleapis.com/",status,"synthetic",None,None)],expected_error=HTTPError)
+                error = HTTPError("https://analyticsdata.googleapis.com/",status,"synthetic",None,None)
+                try:
+                    out,calls = self.simulate_owner([grant,error],expected_error=HTTPError)
+                finally:
+                    error.close()
                 self.assertIsNone(out)
                 self.assertEqual(len(calls),2)
 
