@@ -3,8 +3,8 @@ import hashlib
 import re
 from urllib.parse import urlencode, urlsplit
 from collections import Counter
-from .core import Blocked, RequestPlan, valid_field, SLUG, load_config, stop_requested, audit, sha, bounded_json_loads
-from .export_check import _read_bound
+from .core import Blocked, RequestPlan, valid_field, SLUG, load_config, stop_requested, audit, sha
+from .export_check import _read_bound, _read_json
 from . import transport
 
 ROUTES={
@@ -59,10 +59,8 @@ def base(op):
     return {'operation':op,'provider_status':'NOT_RUN','live_read_allowed':False,'live_write_allowed':False,'independent_qa':'NOT_RUN'}
 
 def load_json(path):
-    suffix,raw=_read_bound(path)
-    if suffix!='.json': raise Blocked('FINAL_JSON_REQUIRED')
-    try: return bounded_json_loads(raw),hashlib.sha256(raw).hexdigest()
-    except (ValueError,UnicodeError,RecursionError): raise Blocked('FINAL_INVALID_JSON') from None
+    value,raw=_read_json(path, required_code="FINAL_JSON_REQUIRED", invalid_code="FINAL_INVALID_JSON")
+    return value,hashlib.sha256(raw).hexdigest()
 
 def review_archive(cfg,client,archive,receipt):
     customer=target(cfg,client,'ads_customer_id')

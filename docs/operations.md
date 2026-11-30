@@ -20,9 +20,13 @@ This build has no mutations, approval signer, live browser automation, test-orde
 
 No quota or availability guarantees. GSC summaries are subject to reporting limitations; GA4 has latency/thresholding; PSI is a lab observation, not field proof; CrUX can have missing field data. Date ranges are bounded to 366 days by this client, not a claim about provider retention.
 
+## Daily start
+
+Use python -m marketing_engine start from the reviewed environment. This combines the existing local inventory and watchdog observation, with a compact next step. It uses the standard current Windows profile when no explicit --config is supplied. No setup or repair is attempted. For planning and exports, use the README task table; advanced commands and machine contracts are unchanged.
+
 ## Local offline watchdog
 
-From a reviewed checkout, using the existing private synthetic profile, run:
+For detailed diagnostics from a reviewed checkout, using the existing private synthetic profile, run:
 
     python -m marketing_engine watchdog-check --config <private-config>
 

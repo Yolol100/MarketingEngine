@@ -8,8 +8,8 @@ from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 
 from .ads_report_plans import ADS_REPORTS, CHANNEL_REPORTS
-from .core import Blocked, bounded_json_loads
-from .export_check import _read_bound
+from .core import Blocked
+from .export_check import _read_json
 from .report_plans import report_plan
 from .report_pages import MAX_ROWS, MAX_OUTPUT, _append_csv, _dimension, _safe_cell, _write_new_csv
 
@@ -383,12 +383,10 @@ def assemble_ads(cfg,client,operation,start,end,capture):
                  "import_compatibility":"NOT_RUN","live_read_allowed":False,"live_write_allowed":False}
 
 def export_ads_capture(cfg,client,operation,start,end,capture_path,output_path=None):
-    suffix,raw=_read_bound(capture_path)
-    if suffix!=".json":
-        raise Blocked("REPORT_CAPTURE_JSON_REQUIRED")
     try:
-        capture=bounded_json_loads(raw,parse_float=Decimal)
-    except (ValueError,UnicodeError,RecursionError,InvalidOperation):
+        capture,_=_read_json(capture_path, required_code="REPORT_CAPTURE_JSON_REQUIRED",
+            invalid_code="INVALID_REPORT_CAPTURE", parse_float=Decimal)
+    except InvalidOperation:
         raise Blocked("INVALID_REPORT_CAPTURE") from None
     blob,result=assemble_ads(cfg,client,operation,start,end,capture)
     if output_path is not None:

@@ -2,8 +2,8 @@
 import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
-from .core import Blocked, RequestPlan, valid_field, bounded_json_loads
-from .export_check import _read_bound
+from .core import Blocked, RequestPlan, valid_field
+from .export_check import _read_json
 
 OPERATIONS=frozenset({"ads.keyword_ideas","ads.keyword_history","ads.keyword_forecast","ads.change_history"})
 METHODS={"ads.keyword_ideas":"generateKeywordIdeas","ads.keyword_history":"generateKeywordHistoricalMetrics",
@@ -154,13 +154,8 @@ def plan(cfg,client,operation,params):
     return RequestPlan(operation,"ads",client,target,"POST",base+":"+METHODS[operation],body,None,None,login)
 
 def preview_from_file(cfg,client,operation,filename):
-    suffix,raw=_read_bound(filename)
-    if suffix!=".json" or len(raw)>256*1024:
-        raise Blocked("PLANNING_PARAMETERS_JSON_REQUIRED")
-    try:
-        params=bounded_json_loads(raw)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("INVALID_PLANNING_PARAMETERS") from None
+    params,_=_read_json(filename, required_code="PLANNING_PARAMETERS_JSON_REQUIRED",
+        invalid_code="INVALID_PLANNING_PARAMETERS", max_bytes=256*1024)
     result=plan(cfg,client,operation,params)
     return {**result.preview(),"status":"KEYWORD_OR_CHANGE_PLAN_ONLY","provider_access":"NOT_RUN",
             "collection_command":"read-parameterized","collection_runtime":"BLOCKED_PENDING_RELEASE",
