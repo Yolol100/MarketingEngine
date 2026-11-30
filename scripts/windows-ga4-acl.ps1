@@ -31,11 +31,12 @@ function Assert-Acl([string]$Path,[bool]$Directory) {
         -not ($raw.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclPresent)) {throw 'NULL_DACL'}
     $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
     if ($rules.Count -ne 3 -or $raw.DiscretionaryAcl.Count -ne 3) {throw 'PRIVATE_ACL_RULE_COUNT'}
-    foreach ($ace in $raw.DiscretionaryAcl) {
+    for ($index=0; $index -lt $raw.DiscretionaryAcl.Count; $index++) {
+        $ace=$raw.DiscretionaryAcl[$index]
         if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or
             $ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed -or
             $ace.SecurityIdentifier.Value -notin $allowed -or
-            ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly)) {throw 'PRIVATE_ACL_ACE'}
+            (([int]$ace.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) -ne 0)) {throw 'PRIVATE_ACL_ACE'}
     }
     foreach ($sid in $allowed) {
         $r=@($rules|Where-Object {$_.IdentityReference.Value -eq $sid})

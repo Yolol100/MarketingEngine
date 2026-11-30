@@ -52,6 +52,12 @@ establish that a compromised interpreter or same-user process is trustworthy.
 Future approved invocation, from a normal owner terminal:
     <absolute reviewed venv python.exe> -I -S -B <absolute reviewed checkout>\scripts\ga4_pilot_launcher.py --run
 
+For offline review only, use the same launcher with --runtime-review followed
+by the exact 40-hex commit instead of --run. This emits only a candidate
+inventory digest; it does not prove independent runtime acceptance or read
+any credentials. Verify the source and runtime against independent trusted
+references before signing that digest.
+
 No ambient PATH-selected Python, .pth processing, sitecustomize or user
 site, no bare module live execution. The launcher and runtime digest gate
 verify the exact import layout; source tree, detached HEAD, base runtime,

@@ -210,9 +210,17 @@ def run_once(root, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", action="store_true", help="blocked in this review candidate")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--run", action="store_true", help="blocked in this review candidate")
+    mode.add_argument("--runtime-review", help="offline inventory for independently reviewed exact commit")
     args = parser.parse_args()
     try:
+        if args.runtime_review is not None:
+            if not re.fullmatch(r"[a-f0-9]{40}", args.runtime_review):
+                raise Blocked("EXACT_COMMIT_REQUIRED")
+            print(json.dumps({"status": "RUNTIME_INVENTORY_ONLY", "runtime_sha256": gate.runtime_digest(args.runtime_review),
+                              "independent_runtime_acceptance": "NOT_RUN", "release": "BLOCKED"}, sort_keys=True))
+            return 0
         if args.run and not CURRENT_PROFILE_GA4_RELEASED:
             raise Blocked("CURRENT_PROFILE_GA4_NOT_RELEASED")
         root = profile_root()
