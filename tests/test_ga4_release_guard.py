@@ -114,9 +114,30 @@ class ReleaseGateTests(unittest.TestCase):
                 "scope": " ".join(sorted(g.AUTH_SCOPES)), "token_type":"Bearer"}
         self.assertEqual(g.token_grant(data, g.AUTH_SCOPES), (TOKEN, "fixture-id"))
         self.assertNotIn("refresh_token", data)
-        for scope in ("openid", " ".join(sorted(g.AUTH_SCOPES)) + " email"):
+        self.assertEqual(g.AUTH_SCOPES, frozenset({"openid", "email", "https://www.googleapis.com/auth/analytics.readonly"}))
+        alias = " ".join(g.EMAIL_SCOPE_ALIAS if s == "email" else s for s in sorted(g.AUTH_SCOPES))
+        self.assertEqual(g.token_grant(dict(data, scope=alias), g.AUTH_SCOPES), (TOKEN, "fixture-id"))
+        for scope in ("openid", "openid https://www.googleapis.com/auth/analytics.readonly",
+                      " ".join(sorted(g.AUTH_SCOPES)) + " profile",
+                      " ".join(sorted(g.AUTH_SCOPES)) + " https://www.googleapis.com/auth/analytics",
+                      " ".join(sorted(g.AUTH_SCOPES)) + " https://www.googleapis.com/auth/gmail.readonly"):
             with self.assertRaises(Blocked):
                 g.token_grant(dict(data, scope=scope), g.AUTH_SCOPES)
+
+    def test_authorization_url_exact_minimal_google_oidc_scopes(self):
+        from urllib.parse import urlsplit, parse_qs
+        with patch.object(g.webbrowser, "open", return_value=False) as browser:
+            with self.assertRaisesRegex(Blocked, "OWNER_BROWSER_UNAVAILABLE"):
+                g.get_code(DOC["installed"], g.AUTH_SCOPES, NONCE)
+            query = parse_qs(urlsplit(browser.call_args.args[0]).query)
+            self.assertEqual(query["scope"], ["openid email https://www.googleapis.com/auth/analytics.readonly"])
+            self.assertEqual(query["nonce"], [NONCE])
+            self.assertEqual(query["include_granted_scopes"], ["false"])
+            self.assertEqual(query["code_challenge_method"], ["S256"])
+        with patch.object(g.webbrowser, "open") as browser:
+            with self.assertRaisesRegex(Blocked, "GA4_OIDC_SCOPE_INVALID"):
+                g.get_code(DOC["installed"], g.AUTH_SCOPES | {"profile"}, NONCE)
+            browser.assert_not_called()
 
     def test_discovery_cannot_redirect_keys(self):
         opener = Mock()

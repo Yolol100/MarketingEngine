@@ -167,7 +167,7 @@ def run_once(root, expected):
             return checkpoint(root, expected, accepted=digest, runtime=runtime, leased=True)
         check()
         print("One-time GA4 report: property " + plan.target + ", " + plan.start + " to " + plan.end)
-        print("Same-user process isolation is NOT provided. Analytics read-only + OpenID identity; no persistent tokens.")
+        print("Same-user process isolation is NOT provided. Analytics read-only + OpenID and primary email identity (not stored); no persistent tokens.")
         if input("Enter READ " + digest + " or Enter to cancel: ") != "READ " + digest:
             raise Blocked("OWNER_CONSENT_DENIED")
         check()

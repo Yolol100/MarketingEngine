@@ -12,12 +12,16 @@ The fixed GA4 summary plan is unchanged: exactly sessions, activeUsers,
 keyEvents, one approved property, at most 31 completed days, end at least two
 UTC days ago. Private ga4-pilot.json schema remains version 1. Preview with
 the existing module; no actual provider data or independent acceptance is
-implied. Scope digest now binds analytics.readonly AND the proposed OpenID
-identity scope. The earlier owner approval of analytics.readonly alone does
-not authorize requesting OpenID; obtain explicit additional consent first.
-Only the stable subject is used, not email/profile. If Google will not issue
-the exact minimal grant or required ID-token claims, block; never expand the
-scope automatically. Real OAuth compatibility is NOT_RUN.
+implied. Scope digest binds exactly analytics.readonly, openid and email.
+Google requires openid plus email or profile; email is the narrower choice.
+An email claim may be returned but only the stable subject is used; email
+and profile claims are neither stored nor displayed. Accept only the exact
+scope set, including the documented URI alias for the same email permission.
+The earlier consent for a narrower scope does not approve this added email
+scope: obtain explicit consent before any actual grant. If Google will not
+issue the exact grant or required ID-token claims, block. Real OAuth
+compatibility is NOT_RUN. Prior scope approvals and preparation dossiers
+are not valid for the changed scope or commit.
 
 ### Signed independent release record
 

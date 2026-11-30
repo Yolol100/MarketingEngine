@@ -30,7 +30,10 @@ APPROVAL_NAME = "ga4-release.json"
 LEASE_NAME = "ga4-pilot.consumed"
 # No key may be supplied by the local envelope, CLI, or environment.
 TRUSTED_REVIEWER_KEY = None
-AUTH_SCOPES = frozenset({"openid", AUTH["ga4"][1]})
+AUTH_SCOPES = frozenset({"openid", "email", AUTH["ga4"][1]})
+# Google may return the URI alias for the same primary-email permission.
+# No profile, Gmail, or write scopes are accepted.
+EMAIL_SCOPE_ALIAS = "https://www.googleapis.com/auth/userinfo.email"
 DISCOVERY = "https://accounts.google.com/.well-known/openid-configuration"
 JWKS = "https://www.googleapis.com/oauth2/v3/certs"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -291,7 +294,7 @@ def get_code(client, scopes, nonce):
         server.expected_state, server.outcome, server.timeout = state, None, 0.5
         url = AUTH_URL + "?" + urlencode({
             "client_id": client["client_id"], "redirect_uri": redirect, "response_type": "code",
-            "scope": "openid " + AUTH["ga4"][1], "include_granted_scopes": "false",
+            "scope": "openid email " + AUTH["ga4"][1], "include_granted_scopes": "false",
             "state": state, "nonce": nonce, "code_challenge": challenge(verifier),
             "code_challenge_method": "S256", "access_type": "online", "prompt": "select_account consent",
         })
@@ -311,9 +314,10 @@ def token_grant(data, scopes):
     token, identity, scope = data.get("access_token"), data.get("id_token"), data.get("scope")
     require(isinstance(token, str) and re.fullmatch(r"[!-~]{8,4096}", token)
             and isinstance(identity, str) and len(identity) <= 16384, "GA4_TOKEN_INVALID")
-    require(isinstance(scope, str) and len(scope) <= 4096 and frozenset(scope.split()) == AUTH_SCOPES
-            and frozenset(scopes) == AUTH_SCOPES and str(data.get("token_type", "")).lower() == "bearer",
-            "UNEXPECTED_GRANTED_SCOPES")
+    require(isinstance(scope, str) and len(scope) <= 4096, "UNEXPECTED_GRANTED_SCOPES")
+    granted = frozenset("email" if item == EMAIL_SCOPE_ALIAS else item for item in scope.split())
+    require(granted == AUTH_SCOPES and frozenset(scopes) == AUTH_SCOPES
+            and str(data.get("token_type", "")).lower() == "bearer", "UNEXPECTED_GRANTED_SCOPES")
     return token, identity
 
 
