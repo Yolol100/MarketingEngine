@@ -224,3 +224,41 @@ decision requires patched OpenSSL runtime, authoritative Google
 project/client and principal binding, and final owner consent. Existing
 signed legacy route remains disabled. Same-user process isolation is not
 provided. Neither a local PASS record nor risk acceptance is a release.
+
+## Owner-operated single-report execution candidate (NOT RELEASED)
+
+The Windows 3.14 launcher now recognizes a separate --run candidate. It
+blocks before profile reads, prompts, or Google access unless the separate
+live release gate is provisioned. The technical acceptance authority is
+intentionally unprovisioned; flipping the candidate flag alone does not
+authorize a report. No second reviewer signature or new Codex review is a
+prerequisite for this owner-operated design.
+
+A future trusted acceptance source must establish actual runtime provenance
+and live-risk acceptance, plus authoritative Google Console project/client
+association, expected stable subject, and GA4 property role evidence. The
+candidate checks exact commit/CI/runtime/scope/config/OAuth/risk bindings,
+positive numeric project number and a short validity interval. A local
+editable PASS receipt or an OAuth client ID prefix alone is insufficient.
+The owner personally confirms the fresh challenge in a non-elevated local
+terminal. The lease and attempt records are created while the stop exists.
+
+No code automatically removes the stop. An explicit operator transition
+after reservation and a second challenge are required before the first
+Google call. A premature or changed stop, missing consent, expiration,
+record tampering or context drift blocks. The stop is polled during the
+browser wait and before identity discovery/key requests; an already
+in-flight request cannot be recalled. The candidate uses one PKCE S256
+authorization code exchange, exact OIDC/read-only scopes, signed ID token
+verification with the expected subject, and a fixed one-row GA4 summary.
+The report claim is persisted before its sole request; no retry, refresh
+exchange, token persistence or other provider transport is allowed. Stop
+and permanent records are rechecked before any aggregate output. A hard
+kill cannot run finally; permanent reservations prevent replay and any
+recovery requires a new explicit authorized decision.
+
+Synthetic tests use only temporary profiles, fake browser/provider
+responses, and real RSA signature verification with generated test keys.
+They do not establish actual Google-side binding or production acceptance.
+The technical authority remains absent, all live flags stay false, and
+the existing global stop is not altered by offline testing.

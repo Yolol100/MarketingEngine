@@ -334,7 +334,7 @@ def single_run(root, digest):
         rearm_stop(root)
 
 
-def get_code(client, scopes, nonce):
+def get_code(client, scopes, nonce, *, checkpoint=None):
     require(frozenset(scopes) == AUTH_SCOPES and isinstance(nonce, str)
             and re.fullmatch(r"[A-Za-z0-9_-]{43}", nonce), "GA4_OIDC_SCOPE_INVALID")
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
@@ -347,10 +347,16 @@ def get_code(client, scopes, nonce):
             "state": state, "nonce": nonce, "code_challenge": challenge(verifier),
             "code_challenge_method": "S256", "access_type": "online", "prompt": "select_account consent",
         })
+        if checkpoint is not None:
+            checkpoint()
         require(webbrowser.open(url, new=2), "OWNER_BROWSER_UNAVAILABLE")
         end = time.monotonic() + 180
         while server.outcome is None and time.monotonic() < end:
+            if checkpoint is not None:
+                checkpoint()
             server.handle_request()
+        if checkpoint is not None:
+            checkpoint()
         require(server.outcome is not None, "OWNER_CONSENT_TIMEOUT")
         require(server.outcome[0] == "accepted", "OWNER_CONSENT_DENIED")
         return server.outcome[1], verifier, redirect
@@ -439,12 +445,18 @@ def verify_id_token(identity, token, client_id, nonce, expected_subject, jwks, *
     require(subject_digest(claims.get("sub")) == expected_subject, "OIDC_PRINCIPAL_MISMATCH")
 
 
-def verify_google_grant(opener, identity, token, client_id, nonce, expected_subject):
+def verify_google_grant(opener, identity, token, client_id, nonce, expected_subject, *, checkpoint=None):
     # No credential in discovery/key requests. No tokeninfo, no arbitrary endpoints.
+    if checkpoint is not None:
+        checkpoint()
     discovery = request_json(opener, Request(DISCOVERY, headers={"Accept": "application/json"}))
     require(discovery.get("issuer") == "https://accounts.google.com"
             and discovery.get("authorization_endpoint") == AUTH_URL
             and discovery.get("token_endpoint") == TOKEN_URL and discovery.get("jwks_uri") == JWKS,
             "OIDC_DISCOVERY_MISMATCH")
+    if checkpoint is not None:
+        checkpoint()
     keys = request_json(opener, Request(JWKS, headers={"Accept": "application/json"}))
+    if checkpoint is not None:
+        checkpoint()
     verify_id_token(identity, token, client_id, nonce, expected_subject, keys)

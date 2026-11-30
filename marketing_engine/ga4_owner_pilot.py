@@ -132,6 +132,25 @@ def absent(root, name):
     return False
 
 
+def bound_context(root):
+    """Read and bind private inputs; no stop transition or network call."""
+    root = private_path(root)
+    gate.audit_profile(root, prepared_only=True)
+    path, cfg = load_config(root / "clients.json")
+    need(cfg["live_reads_enabled"] is False, "OWNER_PILOT_GENERIC_TRANSPORT_ENABLED")
+    binding, binding_hash = private_document(root, BINDING_NAME)
+    risk_hash = check_risk(root, binding)
+    policy = pilot.read_local(root / pilot.POLICY_NAME)
+    plan, scope = pilot.build_scope(policy)
+    doc = pilot.read_local(root / "oauth-desktop.json")
+    gate.inspect_desktop_client(doc, policy["project_id"])
+    need(binding["scope_sha256"] == scope and binding["config_sha256"] == sha(cfg)
+         and binding["oauth_document_sha256"] == sha(doc), "OWNER_PILOT_SCOPE_DRIFT")
+    return {"policy": policy, "plan": plan, "document": doc, "scope_sha256": scope,
+            "binding_sha256": binding_hash, "risk_sha256": risk_hash,
+            "config_sha256": sha(cfg), "oauth_document_sha256": sha(doc)}
+
+
 def snapshot(root, commit, evidence):
     need(evidence.get("commit") == commit and evidence.get("automated_code_qa") == "PASS"
          and evidence.get("review_policy") == "OWNER_CI_ONLY"
@@ -147,20 +166,12 @@ def snapshot(root, commit, evidence):
     need(cfg["live_reads_enabled"] is False and stop_requested(path), "OWNER_PILOT_STOP_REQUIRED")
     need(all(absent(root, name) for name in (gate.APPROVAL_NAME, gate.ATTEMPT_NAME,
                                             gate.LEASE_NAME, REPORT_NAME)), "OWNER_PILOT_ALREADY_USED")
-    binding, binding_hash = private_document(root, BINDING_NAME)
-    risk_hash = check_risk(root, binding)
-    policy = pilot.read_local(root / pilot.POLICY_NAME)
-    plan, scope = pilot.build_scope(policy)
-    doc = pilot.read_local(root / "oauth-desktop.json")
-    gate.inspect_desktop_client(doc, policy["project_id"])
-    need(binding["scope_sha256"] == scope and binding["config_sha256"] == sha(cfg)
-         and binding["oauth_document_sha256"] == sha(doc), "OWNER_PILOT_SCOPE_DRIFT")
-    # The scope digest binds exact property, dates, timezone and the approved
-    # request and OAuth scopes. Neither binding nor risk document is a grant.
+    ctx = bound_context(root)
+    # Neither binding nor risk document is a grant.
     return {"mode": MODE, "commit": commit, "qa_sha256": evidence["evidence_sha256"],
-            "runtime_sha256": runtime_digest(commit), "scope_sha256": scope,
-            "binding_sha256": binding_hash, "risk_sha256": risk_hash,
-            "policy": policy, "metrics": list(pilot.METRICS), "scopes": sorted(pilot.SCOPE),
+            "runtime_sha256": runtime_digest(commit), "scope_sha256": ctx["scope_sha256"],
+            "binding_sha256": ctx["binding_sha256"], "risk_sha256": ctx["risk_sha256"],
+            "policy": ctx["policy"], "metrics": list(pilot.METRICS), "scopes": sorted(pilot.SCOPE),
             "max_reports": 1, "technical_release": "BLOCKED",
             "provider_project_principal_binding": "NOT_RUN"}
 
@@ -209,12 +220,24 @@ class Lease:
         now = int(time.time()) if now is None else now
         need(self.active and now < self.expiry, "OWNER_PILOT_LEASE_INACTIVE")
         need(not stop_requested(self.root / "clients.json"), "READS_STOPPED")
+        self.verify_records()
+
+    def verify_records(self):
+        """Verify permanent records without requiring a cleared stop."""
         attempt = private_path(self.root / gate.ATTEMPT_NAME)
         need(attempt.is_file() and attempt.stat().st_nlink == 1
              and attempt.stat().st_size == 65
              and attempt.read_bytes() == (self.digest + "\n").encode("ascii"),
              "OWNER_PILOT_ATTEMPT_CHANGED")
         gate.verify_lease(self.root, self.digest)
+        if self.claimed:
+            report = private_path(self.root / REPORT_NAME)
+            need(report.is_file() and report.stat().st_nlink == 1
+                 and report.stat().st_size == 65
+                 and report.read_bytes() == (self.digest + "\n").encode("ascii"),
+                 "OWNER_PILOT_REPORT_CLAIM_CHANGED")
+        else:
+            need(absent(self.root, REPORT_NAME), "OWNER_PILOT_REPORT_ALREADY_CLAIMED")
 
     def claim_report(self, *, now=None):
         self.check(now=now)
@@ -233,8 +256,17 @@ def reserve_before_stop_transition(root, intent, response, current, *, now=None)
     the stop only inside this same live process. An interrupted or replayed
     attempt is never resumed. This primitive does not enable a provider.
     """
-    root = private_path(root)
     digest = verify_confirmation(intent, response, current, now=now)
+    with _reserve_digest(root, digest, intent["expires_at"]) as lease:
+        yield lease
+
+
+@contextmanager
+def _reserve_digest(root, digest, expiry):
+    """Internal reservation shared by separately validated intent types."""
+    root = private_path(root)
+    need(isinstance(digest, str) and gate.HEX64.fullmatch(digest)
+         and type(expiry) is int, "OWNER_PILOT_LEASE_INVALID")
     need(stop_requested(root / "clients.json"), "OWNER_PILOT_STOP_REQUIRED")
     need(all(absent(root, name) for name in (gate.ATTEMPT_NAME, gate.LEASE_NAME, REPORT_NAME)),
          "OWNER_PILOT_ALREADY_USED")
@@ -245,7 +277,7 @@ def reserve_before_stop_transition(root, intent, response, current, *, now=None)
         exclusive_record(root, gate.LEASE_NAME, (digest + "\n").encode("ascii"))
         gate.verify_lease(root, digest)
         need(stop_requested(root / "clients.json"), "OWNER_PILOT_STOP_CHANGED")
-        lease = Lease(root, digest, intent["expires_at"])
+        lease = Lease(root, digest, expiry)
         yield lease
     finally:
         if lease is not None:
