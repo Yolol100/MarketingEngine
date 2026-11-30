@@ -93,15 +93,27 @@ def require_launcher():
     return exe, base, venv
 
 
+def verify_crypto_versions(tls_number, tls_text, crypto_number, crypto_text):
+    """OpenSSL 3+ patch is in the fourth legacy Python tuple field.
+
+    Exact numeric and textual checks are deliberately redundant. This
+    describes the offline test runtime only, not security release approval.
+    """
+    need(tls_number == 0x30500090 and isinstance(tls_text, str)
+         and tls_text.startswith("OpenSSL 3.5.9 ")
+         and crypto_number == 0x40000030 and isinstance(crypto_text, str)
+         and crypto_text.startswith("OpenSSL 4.0.3 "),
+         "OWNER_PILOT_CRYPTO_RUNTIME_MISMATCH")
+
+
 def runtime_digest(commit):
     exe, base, venv = require_launcher()
     need(qa.detached_commit() == commit, "OWNER_PILOT_RUNTIME_COMMIT_MISMATCH")
     for name, version in (("cryptography", "50.0.2"), ("cffi", "2.1.1"), ("pycparser", "3.12")):
         need(importlib.metadata.version(name) == version, "OWNER_PILOT_DEPENDENCY_MISMATCH")
     from cryptography.hazmat.backends.openssl.backend import backend
-    need(ssl.OPENSSL_VERSION_INFO[:3] == (3, 5, 9)
-         and backend.openssl_version_text().startswith("OpenSSL 4.0.3 "),
-         "OWNER_PILOT_CRYPTO_RUNTIME_MISMATCH")
+    verify_crypto_versions(ssl.OPENSSL_VERSION_NUMBER, ssl.OPENSSL_VERSION,
+                           backend.openssl_version_number(), backend.openssl_version_text())
     inventory = gate.inventory_digest([
         ("source", ROOT, {".git"}), ("base", base, {"Lib/site-packages"}),
         ("venv", venv, set()), ("powershell", gate.powershell_executable(), set()),

@@ -182,6 +182,20 @@ class OwnerPilotTests(unittest.TestCase):
                 with self.assertRaisesRegex(Blocked, "ALREADY_USED"):
                     p.snapshot(root, COMMIT, evidence)
 
+    def test_exact_crypto_version_encoding(self):
+        actual = (0x30500090, "OpenSSL 3.5.9 29 Sep 2026",
+                  0x40000030, "OpenSSL 4.0.3 29 Sep 2026")
+        p.verify_crypto_versions(*actual)
+        for index, changed in ((0, 0x30500080), (0, 0x305000a0),
+                               (1, "OpenSSL 3.5.90 fixture"), (1, "OpenSSL 3.5.9-dev fixture"),
+                               (2, 0x40000040), (3, "OpenSSL 4.0.30 fixture"),
+                               (3, None)):
+            args = list(actual)
+            args[index] = changed
+            with self.subTest(index=index, changed=changed), self.assertRaisesRegex(
+                    Blocked, "CRYPTO_RUNTIME_MISMATCH"):
+                p.verify_crypto_versions(*args)
+
     def test_no_live_route_or_transport(self):
         self.assertFalse(p.OWNER_PILOT_LIVE_RELEASED)
         self.assertFalse(p.pilot.CURRENT_PROFILE_GA4_RELEASED)
