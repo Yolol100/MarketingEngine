@@ -39,6 +39,11 @@ OS isolation. A separately authorized scheduler and alert channel must be
 installed and tested before claiming monitoring. No automatic campaign pause
 or actual spend monitoring is implemented by this command.
 
+## Offline monitoring interface
+
+The synthetic-only `monitor-sample` and `monitor-status` commands are documented
+in [offline-monitoring.md](offline-monitoring.md). No scheduler is installed.
+
 ## Current-profile offline mode
 
 For current-user development, use scripts/windows-current-profile.ps1 and the

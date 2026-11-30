@@ -258,8 +258,13 @@ def assemble(cfg,client,operation,start,end,capture):
                   "live_read_allowed":False,"live_write_allowed":False}
 
 def _write_new_csv(filename,blob):
+    return _write_new_artifact(filename,blob,suffix=".csv")
+
+def _write_new_artifact(filename,blob,*,suffix):
+    if suffix not in (".csv", ".json"):
+        raise Blocked("INVALID_REPORT_OUTPUT")
     path=private_path(filename,must_exist=False)
-    if path.suffix.lower()!=".csv" or SENSITIVE.search(path.name):
+    if path.suffix.lower()!=suffix or SENSITIVE.search(path.name):
         raise Blocked("INVALID_REPORT_OUTPUT")
     parent=path.parent
     before=_directory_stamp(parent)[:2]

@@ -14,7 +14,7 @@ a synthetic trace or a successful browser fixture cannot authorize an account.
 | WordPress bridge | NOT_RUN; existing connector, exact site identity and read-only canary; never duplicate connector | WordPress owner |
 | Site tracking | NOT_RUN; real authorized staging, owner-defined consent policy, Tag Assistant, GA4 DebugView, backend verification, no production test events | QA / Ads / WordPress |
 | Write executor | BLOCKED; no mutating operation, signing service or rollback executor implemented; offline replay and signature bridge only (see replay-guard.md and approval-bridge.md) | Controller + engineering |
-| Scheduled monitoring | One-shot offline watchdog available; actual scheduler, heartbeat, alert delivery and spend monitoring NOT_RUN; no spend guarantee | Owner / operations |
+| Scheduled monitoring | One-shot watchdog and create-only UTC slot receipts available (see offline-monitoring.md); actual scheduler, independent heartbeat, alert delivery and spend monitoring NOT_RUN; no spend guarantee | Owner / operations |
 
 ## Reuse instead of policy duplication
 

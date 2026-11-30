@@ -28,6 +28,7 @@ from .manual_export import OPERATIONS as MANUAL_OPERATIONS, preview as manual_pr
 from .evidence_review import OPERATIONS as EVIDENCE_OPERATIONS, review as review_evidence
 from .local_validation import compare_csv, runtime_health
 from .watchdog import check as watchdog_check
+from . import monitoring
 from . import final_routes as final
 from . import provider_validation as validation
 from . import candidate_handoff as handoff
@@ -116,6 +117,10 @@ def main(argv=None):
     p.add_argument("--config",required=True)
     p = commands.add_parser("watchdog-check")
     p.add_argument("--config",required=True)
+    for cmd in ("monitor-sample", "monitor-status"):
+        p = commands.add_parser(cmd)
+        p.add_argument("--config", required=True)
+        p.add_argument("--monitor-id", required=True)
     p = commands.add_parser("compare-gtm-exports")
     p.add_argument("--left", required=True)
     p.add_argument("--right", required=True)
@@ -197,7 +202,7 @@ def main(argv=None):
                       "optional_recorded_report_routes": sorted(OPTIONAL_REPORTS),
                       "offline_targeted_planners": sorted(TARGETED_REPORTS),
                       "offline_keyword_change_planners": sorted(PLANNING_OPERATIONS),
-                      "offline_tools": ["google-checklist","export-coverage","inventory-files","export-report-plan","check-export","export-recorded-report","export-recorded-ads","export-recorded-optional","targeted-report-plan","review-targeted-capture","planning-preview","export-recorded-planning","manual-export-plan","review-manual-export","review-local-evidence","compare-gtm-exports","compare-csv-roundtrip","runtime-health","watchdog-check"],
+                      "offline_tools": ["google-checklist","export-coverage","inventory-files","export-report-plan","check-export","export-recorded-report","export-recorded-ads","export-recorded-optional","targeted-report-plan","review-targeted-capture","planning-preview","export-recorded-planning","manual-export-plan","review-manual-export","review-local-evidence","compare-gtm-exports","compare-csv-roundtrip","runtime-health","watchdog-check","monitor-sample","monitor-status"],
                       "provider_access": "NOT_RUN", "live_write_allowed": False}
         elif a.command == "auth-preflight":
             _, cfg = load_config(a.config)
@@ -267,6 +272,8 @@ def main(argv=None):
             result=runtime_health(a.config)
         elif a.command == "watchdog-check":
             result=watchdog_check(a.config)
+        elif a.command in ("monitor-sample", "monitor-status"):
+            result = (monitoring.sample if a.command == "monitor-sample" else monitoring.status)(a.config, a.monitor_id)
         elif a.command == "compare-gtm-exports":
             result = compare(a.left,a.right,a.expected_container)
         elif a.command == "review-targeted-capture":
@@ -311,7 +318,7 @@ def main(argv=None):
         else:
             raise Blocked("UNSUPPORTED_COMMAND")
         print(json.dumps(result, ensure_ascii=True, allow_nan=False, sort_keys=True))
-        return 2 if result.get("fixture_pass") is False or result.get("watchdog_pass") is False else 0
+        return 2 if result.get("fixture_pass") is False or result.get("watchdog_pass") is False or result.get("monitor_pass") is False else 0
     except Blocked as exc:
         print(json.dumps({"status": "BLOCKED", "code": str(exc), "live_write_allowed": False}))
         return 2
