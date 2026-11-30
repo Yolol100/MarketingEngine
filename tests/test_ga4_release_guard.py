@@ -3,6 +3,8 @@ import base64
 import copy
 import hashlib
 import tempfile
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -113,6 +115,35 @@ class ReleaseGateTests(unittest.TestCase):
                 marker = root / "STOP_ALL_READS.flag"
                 self.assertTrue(marker.is_file())
                 self.assertEqual(marker.read_bytes(), b"GA4_ONE_SHOT_STOPPED\n")
+
+    def test_hard_exit_before_lease_prevents_reentry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            child = (
+                "import os, sys; from pathlib import Path; "
+                "from marketing_engine.ga4_release_guard import live_attempt\n"
+                "with live_attempt(Path(sys.argv[1])): os._exit(73)"
+            )
+            result = subprocess.run([sys.executable, "-B", "-c", child, tmp],
+                                    cwd=g.ROOT, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 73, result.stderr)
+            self.assertTrue((root / g.ATTEMPT_NAME).is_file())
+            self.assertFalse((root / g.LEASE_NAME).exists())
+            self.assertFalse((root / "STOP_ALL_READS.flag").exists())
+            with self.assertRaisesRegex(Blocked, "GA4_ATTEMPT_ALREADY_CONSUMED"):
+                with g.live_attempt(root):
+                    self.fail("hard-exit attempt reused")
+            self.assertTrue((root / "STOP_ALL_READS.flag").is_file())
+
+    def test_incomplete_attempt_blocks_and_rearms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / g.ATTEMPT_NAME).touch()
+            with self.assertRaisesRegex(Blocked, "GA4_ATTEMPT_ALREADY_CONSUMED"):
+                with g.live_attempt(root):
+                    self.fail("incomplete attempt reused")
+            self.assertEqual((root / g.ATTEMPT_NAME).read_bytes(), b"")
+            self.assertTrue((root / "STOP_ALL_READS.flag").is_file())
 
     def test_live_attempt_preserves_existing_operator_stop(self):
         with tempfile.TemporaryDirectory() as tmp:

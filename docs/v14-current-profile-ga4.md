@@ -128,11 +128,15 @@ transition, the outer finally path re-arms it on success, pre-lease failure,
 cancellation, provider failure and postflight failure. Stop creation is
 exclusive and never overwrites an operator-created marker. The inner lease
 retains its own idempotent re-arm. A hard process kill or power failure may
-still prevent Python finally from running. A present consumed marker blocks
-subsequent attempts; generic transports stay disabled. Restore the global
-stop manually after a hard crash and review the consumed record; no automatic
-retry/reuse. Do not clear it without a new independent release decision and
-preserved evidence.
+still prevent Python finally from running. The exclusive private
+ga4-pilot.attempted marker is reserved and flushed at live-attempt entry,
+before policy reads and before the OAuth lease. Any existing attempt marker,
+even empty, blocks reentry and re-arms the stop. The marker is never cleared
+automatically. Restore the global stop manually after a hard crash and
+preserve both attempt and consumed records; no automatic retry/reuse.
+A future authorized stop transition must also address the interval before
+the launcher enters this boundary. No activation or new release authority
+is provided by this change.
 A stop cannot recall an already in-flight request. Check ACL, signed
 approval, lease, config and stop throughout, runtime before and after.
 Return summary only after the stop is re-armed and post-run checks succeed.

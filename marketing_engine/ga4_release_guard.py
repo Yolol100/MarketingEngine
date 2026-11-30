@@ -28,6 +28,7 @@ from .preflight import AUTH, inspect_desktop_client
 
 APPROVAL_NAME = "ga4-release.json"
 LEASE_NAME = "ga4-pilot.consumed"
+ATTEMPT_NAME = "ga4-pilot.attempted"
 # No key may be supplied by the local envelope, CLI, or environment.
 TRUSTED_REVIEWER_KEY = None
 AUTH_SCOPES = frozenset({"openid", "email", AUTH["ga4"][1]})
@@ -147,7 +148,7 @@ def audit_profile(root, *, prepared_only=False):
     names = ["clients.json", "ga4-pilot.json", "oauth-desktop.json"]
     if not prepared_only:
         names.append(APPROVAL_NAME)
-    for name in (CANCEL, LEASE_NAME):
+    for name in (CANCEL, ATTEMPT_NAME, LEASE_NAME):
         # lstat includes dangling/reparse entries; they must not be ignored.
         try:
             (root / name).lstat()
@@ -287,7 +288,18 @@ def live_attempt(root):
     # A stop already present at entry is an explicit operator decision. Do not
     # touch it or proceed. Only a previously absent marker is re-armed on exit.
     require(not stop_requested(root / "clients.json"), "READS_STOPPED")
+    # Reserve the attempt before any policy or approval read. Even a partial
+    # file left by a hard kill is evidence of a consumed attempt. Never
+    # automatically clear it, including when no OAuth lease was acquired.
     try:
+        try:
+            handle = (root / ATTEMPT_NAME).open("xb")
+        except FileExistsError:
+            raise Blocked("GA4_ATTEMPT_ALREADY_CONSUMED") from None
+        with handle:
+            handle.write(b"GA4_ATTEMPT_STARTED\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         yield
     finally:
         rearm_stop(root)
