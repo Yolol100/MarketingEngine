@@ -117,3 +117,55 @@ Official contracts: https://developers.google.com/identity/openid-connect/openid
 https://openid.net/specs/openid-connect-core-1_0.html
 https://developers.google.com/identity/protocols/oauth2/native-app
 https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport
+
+## Owner-operated automated release preparation (alternative design, NOT ACTIVE)
+
+No external human reviewer or signing key is needed for the **preparation**
+workflow. Code QA and owner permission are distinct. The machine independently
+reads the fixed public GitHub repository over TLS (no token or redirects).
+The verifier pins the repo/PR/base/head, Codex app and bot numeric identities,
+summary comment, exact commit and workflow blob, newest exact-head push run,
+all four matrix jobs and mandatory steps. It requires the genuine bot's
+completed exact-head no-findings state and refuses unknown, running, stale,
+failed, missing or modified evidence. This is automated code QA, not a
+separate security-review certification or operational runtime acceptance.
+The bot's current machine-readable comment format is not a standard stable
+public release contract: changes or deleted comments fail closed.
+
+Use a fresh detached checkout with core.autocrlf=false from the fixed repo.
+No ignored bytecode, extra files, symlinks, or worktree indirection.
+The verifier compares the entire checkout (except .git metadata) byte for
+byte with the GitHub tree's blob identities, including the fixed CI workflow.
+An owner-approved source hash alone is not accepted.
+
+From the already installed exact venv/isolated launcher:
+    <absolute reviewed python.exe> -I -S -B <checkout>\scripts\ga4_pilot_launcher.py --owner-release-check <exact commit>
+
+The JSON includes separate PR, source, CI and Codex states. A pass means
+**automated code QA only**. It does not open OAuth, accept credentials, or
+change the global stop. This command uses public GitHub endpoints only.
+
+After that automated check passes, the local non-elevated owner may use
+--owner-consent <exact commit> instead. The displayed private scope, exact
+commit, review and CI evidence, client/config digests and runtime inventory
+are bound to a fresh typed CONSENT challenge with a 30-minute validity.
+The program rechecks all evidence and creates only a private, create-only
+ga4-owner-consent-<commit-prefix>.json receipt. Never share it publicly.
+It does not create ga4-release.json or sign an independent-review assertion.
+The existing live gate and all transport flags stay disabled.
+
+### Migration and acceptance boundary
+
+The consent receipt is not proof of technical release. Before a separately
+reviewed owner-operated live route replaces the old signer architecture,
+complete authoritative Google project/client and authorized-principal/property
+binding, trusted pre-start interpreter/dependency provenance (not just an
+in-process inventory), and controlled one-shot stop transition with rollback.
+Code must verify authoritative evidence, not accept an editable PASS field.
+Re-read independent QA at release/checkpoints. Preserve exact grant scope,
+PKCE/OIDC signature and subject verification, private ACL, expiry, replay
+protection, global stop, response quality, and no-write guarantees. The owner
+may approve the operation and accept same-user risk; the owner cannot
+manufacture independent QA or Google identity evidence. The separate human
+signing-key requirement remains in the disabled legacy --run route until
+that reviewed migration is complete. No activation is implemented here.
