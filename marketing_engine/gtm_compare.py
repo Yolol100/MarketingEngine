@@ -2,8 +2,8 @@
 import hashlib
 import json
 import re
-from .core import Blocked, bounded_json_loads, valid_field
-from .export_check import _read_bound
+from .core import Blocked, valid_field
+from .export_check import _read_json
 
 SECTIONS={"tag":"tagId","trigger":"triggerId","variable":"variableId","folder":"folderId",
           "builtInVariable":"type","zone":"zoneId","customTemplate":"templateId",
@@ -22,14 +22,8 @@ def _canonical(value):
         raise Blocked("INVALID_GTM_EXPORT_VALUE") from None
 
 def _read(path):
-    suffix,raw=_read_bound(path)
-    if suffix!=".json":
-        raise Blocked("GTM_EXPORT_JSON_REQUIRED")
-    try:
-        data=bounded_json_loads(raw)
-        _canonical(data)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("INVALID_GTM_EXPORT") from None
+    data,raw=_read_json(path, required_code="GTM_EXPORT_JSON_REQUIRED", invalid_code="INVALID_GTM_EXPORT")
+    _canonical(data)
     if not isinstance(data,dict) or type(data.get("exportFormatVersion")) is not int or data["exportFormatVersion"]!=2:
         raise Blocked("GTM_EXPORT_FORMAT_UNSUPPORTED")
     version=data.get("containerVersion")

@@ -1,7 +1,7 @@
 """Offline, explicit-target request planning. No provider transport."""
 import re
-from .core import Blocked, RequestPlan, valid_field, valid_http_url, validate_dates, bounded_json_loads
-from .export_check import _read_bound
+from .core import Blocked, RequestPlan, valid_field, valid_http_url, validate_dates
+from .export_check import _read_json
 
 STREAM_ROUTES={
     "ga4.enhanced_measurement":"enhancedMeasurementSettings",
@@ -132,11 +132,6 @@ def targeted_preview(cfg,client,operation,params,start=None,end=None):
             "target_verification":"UNVERIFIED","limitations":limitations}
 
 def targeted_from_file(cfg,client,operation,filename,start=None,end=None):
-    suffix,raw=_read_bound(filename)
-    if suffix!=".json" or len(raw)>16384:
-        raise Blocked("TARGET_PARAMETERS_JSON_REQUIRED")
-    try:
-        params=bounded_json_loads(raw)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("INVALID_TARGET_PARAMETERS") from None
+    params,_=_read_json(filename, required_code="TARGET_PARAMETERS_JSON_REQUIRED",
+        invalid_code="INVALID_TARGET_PARAMETERS", max_bytes=16384)
     return targeted_preview(cfg,client,operation,params,start,end)

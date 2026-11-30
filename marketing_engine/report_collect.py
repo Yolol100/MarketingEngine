@@ -6,7 +6,7 @@ from .core import Blocked, stop_requested, MAX_RESPONSE, SLUG, audit, load_confi
 from .report_plans import REPORTS, GA4, GSC, report_plan
 from .ads_report_plans import ADS_REPORTS
 from .ads_pages import assemble_ads, MAX_PAGES as ADS_MAX_PAGES, _token
-from .report_pages import assemble, MAX_PAGES, MAX_ROWS, _write_new_csv
+from .report_pages import assemble, MAX_PAGES, MAX_ROWS, _write_new_csv, _replay_recorded_pages
 from .extra_pages import OPTIONAL_REPORTS, TOKEN_LISTS, SNAPSHOTS, assemble_optional, project
 from . import transport
 
@@ -199,36 +199,19 @@ def execute_report(config_path,client,operation,start,end,confirm,output_path=No
             "artifact_status":"NEW_LOCAL_REVIEW_CSV_WRITTEN" if output_path else "PREVIEW_ONLY"}
 
 def export_optional_capture(cfg,client,operation,start,end,capture_path,output_path=None):
-    from .export_check import _read_bound
-    from .core import bounded_json_loads
+    from .export_check import _read_json
     if operation not in OPTIONAL_REPORTS:
         raise Blocked("UNSUPPORTED_OPTIONAL_REPORT")
-    suffix,raw=_read_bound(capture_path)
-    if suffix!=".json":
-        raise Blocked("REPORT_CAPTURE_JSON_REQUIRED")
-    try:
-        capture=bounded_json_loads(raw)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("INVALID_REPORT_CAPTURE") from None
+    capture,_=_read_json(capture_path, required_code="REPORT_CAPTURE_JSON_REQUIRED",
+        invalid_code="INVALID_REPORT_CAPTURE")
     base=report_plan(cfg,client,operation,start,end)
     if (not isinstance(capture,dict) or set(capture)!={"schema_version","plan_sha256","pages"} or
         type(capture["schema_version"]) is not int or capture["schema_version"]!=1 or
         capture["plan_sha256"]!=base.digest or not isinstance(capture["pages"],list) or
         not 1<=len(capture["pages"])<=MAX_PAGES):
         raise Blocked("REPORT_CAPTURE_PLAN_MISMATCH")
-    index=0
-    def replay(plan,cursor):
-        nonlocal index
-        if index>=len(capture["pages"]):
-            raise Blocked("REPORT_PAGES_INCOMPLETE")
-        page=capture["pages"][index]; index+=1
-        if (not isinstance(page,dict) or set(page)!={"request_sha256","response"} or
-            page["request_sha256"]!=derive_page(plan,cursor).digest):
-            raise Blocked("REPORT_PAGE_REQUEST_MISMATCH")
-        return page["response"]
-    blob,result=collect(cfg,client,operation,start,end,replay)
-    if index!=len(capture["pages"]):
-        raise Blocked("REPORT_PAGE_AFTER_END")
+    blob,result=_replay_recorded_pages(capture["pages"],derive_page,
+        lambda replay:collect(cfg,client,operation,start,end,replay))
     if output_path is not None:
         _write_new_csv(output_path,blob)
     return {**result,"status":"RECORDED_OPTIONAL_REPORT_ASSEMBLED",
