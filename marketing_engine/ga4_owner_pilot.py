@@ -292,7 +292,7 @@ def prepare():
     # must be entered personally in the non-elevated owner's terminal.
     need(pilot.non_elevated_windows(), "OWNER_NON_ELEVATED_WINDOWS_REQUIRED")
     commit = qa.detached_commit()
-    evidence = qa.inspect(commit, require_review=False)
+    evidence = qa.inspect_main(commit)
     snap = snapshot(pilot.profile_root(), commit, evidence)
     return {"status": "OWNER_PILOT_PREPARATION_ONLY", "commit": commit,
             "scope_sha256": snap["scope_sha256"], "runtime_sha256": snap["runtime_sha256"],

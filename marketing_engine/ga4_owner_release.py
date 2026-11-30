@@ -36,6 +36,13 @@ WORKFLOW_ID = 430667891
 WORKFLOW_PATH = ".github/workflows/offline-ci.yml"
 # Changing the workflow requires explicit re-review of this policy.
 WORKFLOW_BLOB = "8b9e9143c4f4a4bc9a547b57467d3669c5a2b2b9"
+MAIN_BRANCH = "main"
+MAIN_WORKFLOW_BLOB = "15739135dd08e8bc46dfebb2560a1deb692756b1"
+MAIN_INTEGRATION_PR = 4
+MAIN_INTEGRATION_HEAD = "5576c33a1c370e5d9e879ca30c707dc922660249"
+MAIN_INTEGRATION_BASE = "24eeabace533f720460e2006bc69f17de5b805b4"
+MAIN_INTEGRATION_MERGE = "13f238b8c33730bd735b4d6b601e7a6f5b656726"
+MAIN_INTEGRATION_BRANCH = "integration/main-ga4-owner-7bc5a4d"
 HEX40 = re.compile(r"[a-f0-9]{40}")
 MAX_BODY = 4 * 1024 * 1024
 JOBS = {f"offline-tests ({os_name}, {version})" for os_name in
@@ -45,6 +52,7 @@ REQUIRED_STEPS = {"Check out candidate", "Set up Python", "Offline unit tests",
                   "Local runtime inventory"}
 WINDOWS_STEPS = {"Synthetic Chrome acceptance (Windows x64 / Python 3.11)",
                  "Pilot bootstrap PowerShell syntax"}
+MAIN_WINDOWS_STEPS = {"Native Task Scheduler XML validation (no registration)"}
 MARKER = re.compile(r"^<!-- codex-review-state:v1 (\{[^\r\n]{1,12000}\}) -->$", re.M)
 MODE = "OWNER_CONSENT_ONLY_NOT_RELEASE"
 
@@ -115,7 +123,7 @@ def check_review(comment, commit):
             "updated_at": comment.get("updated_at")}
 
 
-def select_run(result, commit):
+def select_run(result, commit, *, branch=BRANCH):
     need(isinstance(result, dict) and isinstance(result.get("workflow_runs"), list),
          "OWNER_QA_CI_FORMAT")
     rows = result["workflow_runs"]
@@ -129,13 +137,13 @@ def select_run(result, commit):
     need([r["id"] for r in matches] == sorted({r["id"] for r in matches}, reverse=True),
          "OWNER_QA_CI_ORDER")
     run = matches[0]
-    check_run(run, commit)
+    check_run(run, commit, branch=branch)
     return run
 
 
-def check_run(run, commit):
+def check_run(run, commit, *, branch=BRANCH):
     need(isinstance(run, dict) and object_id(run.get("workflow_id"), WORKFLOW_ID)
-         and run.get("head_sha") == commit and run.get("head_branch") == BRANCH
+         and run.get("head_sha") == commit and run.get("head_branch") == branch
          and run.get("path") == WORKFLOW_PATH and run.get("event") == "push"
          and object_id(run.get("repository", {}).get("id"), REPO_ID)
          and object_id(run.get("head_repository", {}).get("id"), REPO_ID)
@@ -144,7 +152,7 @@ def check_run(run, commit):
     need(run.get("status") == "completed" and run.get("conclusion") == "success", "OWNER_QA_CI_NOT_GREEN")
 
 
-def check_jobs(result, run, commit):
+def check_jobs(result, run, commit, *, branch=BRANCH):
     need(isinstance(result, dict) and object_id(result.get("total_count"), len(JOBS))
          and isinstance(result.get("jobs"), list) and len(result["jobs"]) == len(JOBS),
          "OWNER_QA_CI_MATRIX_INCOMPLETE")
@@ -161,7 +169,11 @@ def check_jobs(result, run, commit):
         names = [s.get("name") for s in steps]
         need(all(isinstance(n, str) for n in names) and len(set(names)) == len(names),
              "OWNER_QA_CI_STEP_MISSING")
-        expected = REQUIRED_STEPS | (WINDOWS_STEPS if job["name"] == "offline-tests (windows-latest, 3.11)" else set())
+        expected = set(REQUIRED_STEPS)
+        if job["name"] == "offline-tests (windows-latest, 3.11)":
+            expected |= WINDOWS_STEPS
+            if branch == MAIN_BRANCH:
+                expected |= MAIN_WINDOWS_STEPS
         need(expected <= set(names), "OWNER_QA_CI_STEP_MISSING")
         for step in steps:
             if step["name"] in expected:
@@ -171,7 +183,7 @@ def check_jobs(result, run, commit):
             "jobs": sorted(JOBS), "status": "SUCCESS", "updated_at": run.get("updated_at")}
 
 
-def remote_files(commit_data, tree, commit):
+def remote_files(commit_data, tree, commit, *, workflow_blob=WORKFLOW_BLOB):
     need(isinstance(commit_data, dict) and commit_data.get("sha") == commit, "OWNER_QA_COMMIT_MISMATCH")
     meta = commit_data.get("commit", {}).get("tree", {})
     tree_sha = meta.get("sha")
@@ -198,7 +210,7 @@ def remote_files(commit_data, tree, commit):
         total += item["size"]
         need(total <= 64 * 1024 * 1024, "OWNER_QA_TREE_LIMIT")
         files[path] = (item["sha"], item["size"])
-    need(files.get(WORKFLOW_PATH, ("",))[0] == WORKFLOW_BLOB, "OWNER_QA_WORKFLOW_CHANGED")
+    need(files.get(WORKFLOW_PATH, ("",))[0] == workflow_blob, "OWNER_QA_WORKFLOW_CHANGED")
     return tree_sha, files
 
 
@@ -265,6 +277,116 @@ class PublicGithub:
         value = bounded_json_loads(raw)
         need(isinstance(value, dict), "OWNER_QA_RESPONSE_INVALID")
         return value
+
+
+def check_main_ref(data, commit):
+    need(isinstance(data, dict) and data.get("ref") == "refs/heads/main"
+         and data.get("object", {}).get("type") == "commit"
+         and data.get("object", {}).get("sha") == commit,
+         "OWNER_MAIN_REF_MISMATCH")
+
+
+def check_main_integration(data):
+    repo = {"id": REPO_ID, "full_name": "Yolol100/MarketingEngine", "private": False}
+    need(isinstance(data, dict) and data.get("number") == MAIN_INTEGRATION_PR
+         and data.get("state") == "closed" and data.get("merged") is True
+         and isinstance(data.get("merged_at"), str) and data["merged_at"]
+         and data.get("merge_commit_sha") == MAIN_INTEGRATION_MERGE,
+         "OWNER_MAIN_INTEGRATION_NOT_MERGED")
+    for name, ref, sha_value in (
+        ("base", MAIN_BRANCH, MAIN_INTEGRATION_BASE),
+        ("head", MAIN_INTEGRATION_BRANCH, MAIN_INTEGRATION_HEAD),
+    ):
+        item = data.get(name, {})
+        remote = item.get("repo", {})
+        need(object_id(remote.get("id"), REPO_ID)
+             and remote.get("full_name") == repo["full_name"]
+             and remote.get("private") is False
+             and item.get("ref") == ref and item.get("sha") == sha_value,
+             "OWNER_MAIN_INTEGRATION_DRIFT")
+    return {"pr": MAIN_INTEGRATION_PR, "merge_commit": MAIN_INTEGRATION_MERGE,
+            "status": "MERGED_TO_MAIN"}
+
+
+def check_main_ancestry(data, commit):
+    need(isinstance(data, dict) and data.get("status") in ("ahead", "identical")
+         and type(data.get("ahead_by")) is int and data["ahead_by"] >= 0
+         and data.get("behind_by") == 0
+         and data.get("merge_base_commit", {}).get("sha") == MAIN_INTEGRATION_MERGE,
+         "OWNER_MAIN_INTEGRATION_ANCESTRY")
+    return {"status": data["status"], "ahead_by": data["ahead_by"],
+            "merge_base": MAIN_INTEGRATION_MERGE, "head": commit}
+
+
+def inspect_main(commit, root=ROOT, *, api=None):
+    """Verify exact main source, merged integration ancestry and main push CI.
+
+    This is owner-operated automated QA only. It does not enable OAuth,
+    release flags, or provider transport and does not require a second
+    reviewer. The caller must supply an exact detached main checkout.
+    """
+    commit_id(commit)
+    api = PublicGithub() if api is None else api
+    report = {"commit": commit, "code_review": "NOT_REQUIRED_OWNER_POLICY",
+              "review_policy": "OWNER_CI_ONLY", "main": "NOT_RUN",
+              "source": "NOT_RUN", "ci": "NOT_RUN", "automated_code_qa": "BLOCKED",
+              "technical_release": "BLOCKED", "provider_access": "NOT_RUN",
+              "provider_project_principal_binding": "NOT_RUN",
+              "live_write_allowed": False}
+    errors = {}
+
+    def part(name, fn):
+        try:
+            value = fn()
+            report[name] = "PASS"
+            return value
+        except (Blocked, OSError, URLError, TimeoutError, ValueError, TypeError,
+                KeyError, AttributeError, RecursionError) as exc:
+            code = str(exc) if isinstance(exc, Blocked) else "OWNER_MAIN_QA_API_OR_SCHEMA_ERROR"
+            errors[name] = code if re.fullmatch(r"[A-Z0-9_]{1,100}", code) else "OWNER_MAIN_QA_BLOCKED"
+            report[name] = "BLOCKED"
+            return None
+
+    def main():
+        check_main_ref(api.get("/git/ref/heads/main"), commit)
+        integration = check_main_integration(api.get("/pulls/" + str(MAIN_INTEGRATION_PR)))
+        ancestry = check_main_ancestry(
+            api.get("/compare/" + MAIN_INTEGRATION_MERGE + "..." + commit), commit)
+        return {"ref": "refs/heads/main", "integration": integration, "ancestry": ancestry}
+
+    main_data = part("main", main)
+
+    def source():
+        info = api.get("/commits/" + commit)
+        tree_sha = info.get("commit", {}).get("tree", {}).get("sha")
+        commit_id(tree_sha)
+        tree = api.get("/git/trees/" + tree_sha + "?recursive=1")
+        remote_sha, files = remote_files(info, tree, commit, workflow_blob=MAIN_WORKFLOW_BLOB)
+        return {"tree": remote_sha, **check_source(root, commit, files)}
+
+    source_data = part("source", source)
+
+    def ci():
+        listing = api.get("/actions/runs?head_sha=" + commit + "&event=push&per_page=10")
+        run = select_run(listing, commit, branch=MAIN_BRANCH)
+        detail = api.get("/actions/runs/" + str(run["id"]))
+        check_run(detail, commit, branch=MAIN_BRANCH)
+        need(detail["id"] == run["id"] and detail["run_attempt"] == run["run_attempt"]
+             and detail.get("updated_at") == run.get("updated_at"), "OWNER_QA_CI_DRIFT")
+        jobs = api.get("/actions/runs/" + str(run["id"]) + "/jobs?per_page=10")
+        return check_jobs(jobs, detail, commit, branch=MAIN_BRANCH)
+
+    ci_data = part("ci", ci)
+    if not errors and all(value is not None for value in (main_data, source_data, ci_data)):
+        report["automated_code_qa"] = "PASS"
+        report["main_detail"] = main_data
+        report["source_detail"] = source_data
+        report["ci_detail"] = ci_data
+        report["evidence_sha256"] = sha({"repo": REPO_ID, "branch": MAIN_BRANCH,
+            "main": main_data, "source": source_data, "ci": ci_data,
+            "review_policy": "OWNER_CI_ONLY"})
+    report["errors"] = errors
+    return report
 
 
 def inspect(commit, root=ROOT, *, api=None, require_review=True):

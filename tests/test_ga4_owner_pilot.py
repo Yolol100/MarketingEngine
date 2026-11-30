@@ -13,6 +13,7 @@ from unittest.mock import patch
 from marketing_engine import ga4_owner_pilot as p, ga4_release_guard as g
 from marketing_engine.core import Blocked, sha
 from test_ga4_owner_release import COMMIT, TREE, pr, run, jobs
+from marketing_engine import ga4_owner_release as release
 
 NOW = 1795992000
 SNAP = {"mode": p.MODE, "max_reports": 1, "technical_release": "BLOCKED",
@@ -34,7 +35,7 @@ class OwnerPilotTests(unittest.TestCase):
                 raise AssertionError("Unexpected API call: " + path)
         with patch.object(p.qa, "remote_files", return_value=(TREE, {})), patch.object(p.qa, "check_source", return_value={"files": 1}):
             result = p.qa.inspect(COMMIT, api=Fixture(), require_review=False)
-        self.assertEqual(result["automated_code_qa"], "PASS")
+        self.assertEqual(result["automated_code_qa"], "PASS", result)
         self.assertEqual(result["code_review"], "NOT_REQUIRED_OWNER_POLICY")
         self.assertEqual(result["technical_release"], "BLOCKED")
 
@@ -195,6 +196,124 @@ class OwnerPilotTests(unittest.TestCase):
             with self.subTest(index=index, changed=changed), self.assertRaisesRegex(
                     Blocked, "CRYPTO_RUNTIME_MISMATCH"):
                 p.verify_crypto_versions(*args)
+
+    def test_main_inspection_requires_exact_main_ref_integration_source_and_ci(self):
+        commit = release.MAIN_INTEGRATION_MERGE
+        main_repo = {"id": release.REPO_ID, "full_name": "Yolol100/MarketingEngine", "private": False}
+        integration = {
+            "number": 4, "state": "closed", "merged": True, "merged_at": "2026-11-30T17:04:51Z",
+            "merge_commit_sha": commit,
+            "base": {"repo": main_repo, "ref": "main", "sha": release.MAIN_INTEGRATION_BASE},
+            "head": {"repo": main_repo, "ref": release.MAIN_INTEGRATION_BRANCH,
+                     "sha": release.MAIN_INTEGRATION_HEAD},
+        }
+        main_run = dict(run(), head_branch="main", head_sha=commit)
+        main_jobs = jobs()
+        for job in main_jobs["jobs"]:
+            job["head_sha"] = commit
+        native = {"name": next(iter(release.MAIN_WINDOWS_STEPS)),
+                  "status": "completed", "conclusion": "success"}
+        for job in main_jobs["jobs"]:
+            if job["name"] == "offline-tests (windows-latest, 3.11)":
+                job["steps"].append(native)
+        class Fixture:
+            def get(self, path):
+                if path == "/git/ref/heads/main":
+                    return {"ref": "refs/heads/main", "object": {"type": "commit", "sha": commit}}
+                if path == "/pulls/4":
+                    return integration
+                if path == "/compare/" + commit + "..." + commit:
+                    return {"status": "identical", "ahead_by": 0, "behind_by": 0,
+                            "merge_base_commit": {"sha": commit}}
+                if path == "/commits/" + commit:
+                    return {"sha": commit, "commit": {"tree": {"sha": TREE}}}
+                if path == "/git/trees/" + TREE + "?recursive=1":
+                    return {"sha": TREE, "truncated": False, "tree": []}
+                if path == "/actions/runs?head_sha=" + commit + "&event=push&per_page=10":
+                    return {"total_count": 1, "workflow_runs": [main_run]}
+                if path == "/actions/runs/99":
+                    return main_run
+                if path == "/actions/runs/99/jobs?per_page=10":
+                    return main_jobs
+                raise AssertionError("Unexpected API request: " + path)
+        with patch.object(release, "remote_files", return_value=(TREE, {})), \
+             patch.object(release, "check_source", return_value={"files": 127}):
+            result = release.inspect_main(commit, api=Fixture())
+        self.assertEqual(result["automated_code_qa"], "PASS", result)
+        self.assertEqual(result["review_policy"], "OWNER_CI_ONLY")
+        self.assertEqual(result["code_review"], "NOT_REQUIRED_OWNER_POLICY")
+        self.assertEqual(result["main_detail"]["integration"]["status"], "MERGED_TO_MAIN")
+        self.assertEqual(result["ci_detail"]["status"], "SUCCESS")
+        self.assertEqual(result["ci_detail"]["run_id"], 99)
+        self.assertEqual(len(result["evidence_sha256"]), 64)
+        self.assertFalse(result["live_write_allowed"])
+
+    def test_main_inspection_rejects_ref_pr_ancestry_and_native_step_drift(self):
+        commit = release.MAIN_INTEGRATION_MERGE
+        repo = {"id": release.REPO_ID, "full_name": "Yolol100/MarketingEngine", "private": False}
+        integration = {"number": 4, "state": "closed", "merged": True,
+            "merged_at": "2026-11-30T17:04:51Z", "merge_commit_sha": commit,
+            "base": {"repo": repo, "ref": "main", "sha": release.MAIN_INTEGRATION_BASE},
+            "head": {"repo": repo, "ref": release.MAIN_INTEGRATION_BRANCH,
+                     "sha": release.MAIN_INTEGRATION_HEAD}}
+        main_run = dict(run(), head_branch="main", head_sha=commit)
+        main_jobs = jobs()
+        for job in main_jobs["jobs"]:
+            job["head_sha"] = commit
+        native = {"name": next(iter(release.MAIN_WINDOWS_STEPS)),
+                  "status": "completed", "conclusion": "success"}
+        for job in main_jobs["jobs"]:
+            if job["name"] == "offline-tests (windows-latest, 3.11)":
+                job["steps"].append(native)
+        class Fixture:
+            def __init__(self, mode): self.mode = mode
+            def get(self, path):
+                if path == "/git/ref/heads/main":
+                    sha_value = "f"*40 if self.mode == "ref" else commit
+                    return {"ref": "refs/heads/main", "object": {"type": "commit", "sha": sha_value}}
+                if path == "/pulls/4":
+                    return dict(integration, merged=False) if self.mode == "pr" else integration
+                if path == "/compare/" + commit + "..." + commit:
+                    if self.mode == "ancestry":
+                        return {"status": "diverged", "ahead_by": 1, "behind_by": 1,
+                                "merge_base_commit": {"sha": "f"*40}}
+                    return {"status": "identical", "ahead_by": 0, "behind_by": 0,
+                            "merge_base_commit": {"sha": commit}}
+                if path == "/commits/" + commit:
+                    return {"sha": commit, "commit": {"tree": {"sha": TREE}}}
+                if path == "/git/trees/" + TREE + "?recursive=1":
+                    return {"sha": TREE, "truncated": False, "tree": []}
+                if path == "/actions/runs?head_sha=" + commit + "&event=push&per_page=10":
+                    return {"total_count": 1, "workflow_runs": [main_run]}
+                if path == "/actions/runs/99":
+                    return main_run
+                if path == "/actions/runs/99/jobs?per_page=10":
+                    data = copy.deepcopy(main_jobs)
+                    if self.mode == "native":
+                        for job in data["jobs"]:
+                            if job["name"] == "offline-tests (windows-latest, 3.11)":
+                                job["steps"] = [step for step in job["steps"]
+                                                if step["name"] not in release.MAIN_WINDOWS_STEPS]
+                    return data
+                raise AssertionError("Unexpected API request: " + path)
+        with patch.object(release, "remote_files", return_value=(TREE, {})), \
+             patch.object(release, "check_source", return_value={"files": 127}):
+            for mode, gate in (("ref", "main"), ("pr", "main"), ("ancestry", "main"),
+                               ("native", "ci")):
+                with self.subTest(mode=mode):
+                    result = release.inspect_main(commit, api=Fixture(mode))
+                    self.assertEqual(result[gate], "BLOCKED")
+                    self.assertEqual(result["automated_code_qa"], "BLOCKED")
+
+    def test_main_workflow_blob_pin_is_separate_from_pilot_workflow(self):
+        data = {"sha": COMMIT, "commit": {"tree": {"sha": TREE}}}
+        tree = {"sha": TREE, "truncated": False, "tree": [
+            {"path": release.WORKFLOW_PATH, "type": "blob", "mode": "100644",
+             "sha": release.MAIN_WORKFLOW_BLOB, "size": 12}]}
+        self.assertEqual(release.remote_files(
+            data, tree, COMMIT, workflow_blob=release.MAIN_WORKFLOW_BLOB)[0], TREE)
+        with self.assertRaisesRegex(Blocked, "WORKFLOW_CHANGED"):
+            release.remote_files(data, tree, COMMIT)
 
     def test_no_live_route_or_transport(self):
         self.assertFalse(p.OWNER_PILOT_LIVE_RELEASED)

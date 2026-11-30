@@ -56,7 +56,7 @@ def fixture():
 class OwnerExecutionBoundaryTests(unittest.TestCase):
     def test_disabled_before_any_local_io_or_google(self):
         with patch.object(pilot, "profile_root") as root, \
-             patch.object(x.qa, "inspect") as qa, patch.object(g, "get_code") as code, \
+             patch.object(x.qa, "inspect_main") as qa, patch.object(g, "get_code") as code, \
              patch.object(pilot, "request_json") as req:
             with self.assertRaisesRegex(Blocked, "OWNER_PILOT_LIVE_NOT_RELEASED"):
                 x.run_owner()
@@ -75,7 +75,7 @@ class OwnerExecutionBoundaryTests(unittest.TestCase):
             for obj, name, val in ((p, "OWNER_PILOT_LIVE_RELEASED", True),
                     (pilot, "owner_terminal_ready", True), (p, "require_launcher", None),
                     (pilot, "profile_root", root), (x.qa, "detached_commit", COMMIT),
-                    (x.qa, "inspect", evidence), (p, "bound_context", ctx),
+                    (x.qa, "inspect_main", evidence), (p, "bound_context", ctx),
                     (p, "runtime_digest", RUNTIME)):
                 if name == "OWNER_PILOT_LIVE_RELEASED":
                     s.enter_context(patch.object(obj, name, val))
@@ -233,7 +233,7 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
             s.enter_context(patch.object(p, "OWNER_PILOT_LIVE_RELEASED", True))
             for obj, name, value in ((pilot, "owner_terminal_ready", True),
                     (p, "require_launcher", None), (pilot, "profile_root", root),
-                    (x.qa, "detached_commit", COMMIT), (x.qa, "inspect", evidence),
+                    (x.qa, "detached_commit", COMMIT), (x.qa, "inspect_main", evidence),
                     (x, "verified_acceptance", accept)):
                 s.enter_context(patch.object(obj, name, return_value=value))
             s.enter_context(patch.object(p, "bound_context", side_effect=read_context))
