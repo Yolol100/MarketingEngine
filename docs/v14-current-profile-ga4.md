@@ -6,6 +6,23 @@ persistent tokens or production release. Same-user processes can access its
 files/memory. Do not commit actual OAuth documents, account identifiers,
 approval records, runtime snapshots, report data, or reviewer private keys.
 
+## Start: one read-only status check
+
+Use the existing reviewed absolute interpreter and launcher:
+
+    <absolute reviewed venv python.exe> -I -S -B <checkout>\scripts\ga4_pilot_launcher.py --owner-release-check
+
+The exact detached local commit is selected automatically; an explicit 40-hex
+commit is still accepted. The checker compares it with the fixed PR, source,
+CI and Codex evidence. No credentials, Google calls or activation. Follow
+next_action in the JSON: verify the PR/checkout, check CI or review, or prepare
+owner consent. Technical release and live_release_ready remain blocked/false,
+even if automated code QA passes.
+
+Only after clear automated QA, --owner-consent <exact commit> records local
+consent preparation. It is not a live authorization. See the release gates
+below for independent evidence still required. Keep STOP_ALL_READS.flag intact.
+
 ## Reviewed-scope candidate
 
 The fixed GA4 summary plan is unchanged: exactly sessions, activeUsers,
@@ -90,11 +107,12 @@ The global STOP_ALL_READS flag must be absent only following a separate
 reviewed authorized transition; this candidate never removes it. An
 exclusive private permanent consumed marker is created before opening the
 OAuth browser; concurrent and repeated runs are rejected, even after a
-failed or interrupted run. It is never automatically deleted. On success,
-denial, cancellation, exception or provider failure, re-arm the global stop
-without overwriting any operator stop. A hard kill/power failure may prevent
-finally; a present consumed marker blocks every subsequent attempt and the
-generic transports stay disabled. Restore the global stop manually after a
+failed or interrupted run. It is never automatically deleted. Once the lease
+is entered, its finally path attempts to re-arm the global stop without
+overwriting an operator stop. The current candidate still has an unresolved
+pre-lease failure gap: checks can fail before that finally path is entered.
+A hard kill/power failure may also prevent finally. A present consumed
+marker blocks subsequent attempts; generic transports stay disabled. Restore the global stop manually after a
 crash and review the consumed record; no automatic retry/reuse. Do not
 clear it without a new independent release decision and preserved evidence.
 A stop cannot recall an already in-flight request. Check ACL, signed
@@ -138,17 +156,12 @@ The verifier compares the entire checkout (except .git metadata) byte for
 byte with the GitHub tree's blob identities, including the fixed CI workflow.
 An owner-approved source hash alone is not accepted.
 
-From the already installed exact venv/isolated launcher:
-    <absolute reviewed python.exe> -I -S -B <checkout>\scripts\ga4_pilot_launcher.py --owner-release-check <exact commit>
+The start command above includes separate PR, source, CI and Codex states.
+A pass is **automated code QA only**, using public GitHub endpoints.
 
-The JSON includes separate PR, source, CI and Codex states. A pass means
-**automated code QA only**. It does not open OAuth, accept credentials, or
-change the global stop. This command uses public GitHub endpoints only.
-
-After that automated check passes, the local non-elevated owner may use
---owner-consent <exact commit> instead. The displayed private scope, exact
-commit, review and CI evidence, client/config digests and runtime inventory
-are bound to a fresh typed CONSENT challenge with a 30-minute validity.
+The local non-elevated owner-consent preparation binds the displayed private
+scope, exact commit, review/CI evidence, client/config digests and runtime
+inventory to a fresh typed CONSENT challenge with 30-minute validity.
 The program rechecks all evidence and creates only a private, create-only
 ga4-owner-consent-<commit-prefix>.json receipt. Never share it publicly.
 It does not create ga4-release.json or sign an independent-review assertion.

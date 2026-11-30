@@ -207,11 +207,18 @@ def git_blob(data):
                         usedforsecurity=False).hexdigest()
 
 
+def detached_commit(root=ROOT):
+    """Read only the exact detached HEAD, never resolve a moving branch."""
+    head = guard.local_path(Path(root) / ".git" / "HEAD")
+    need(head.stat().st_size <= 100, "OWNER_QA_DETACHED_HEAD_REQUIRED")
+    revision = head.read_text(encoding="ascii").strip()
+    need(HEX40.fullmatch(revision), "OWNER_QA_DETACHED_HEAD_REQUIRED")
+    return revision
+
+
 def check_source(root, commit, files):
     root = guard.local_path(root, directory=True)
-    head = guard.local_path(root / ".git" / "HEAD")
-    need(head.stat().st_size <= 100 and head.read_text(encoding="ascii").strip() == commit,
-         "OWNER_QA_DETACHED_HEAD_REQUIRED")
+    need(detached_commit(root) == commit, "OWNER_QA_DETACHED_HEAD_REQUIRED")
     seen = set()
     for directory, dirs, names in os.walk(root, topdown=True, followlinks=False,
                                           onerror=lambda e: (_ for _ in ()).throw(e)):
@@ -281,7 +288,11 @@ def inspect(commit, root=ROOT, *, api=None):
             errors[name] = code if re.fullmatch(r"[A-Z0-9_]{1,100}", code) else "OWNER_QA_BLOCKED"
             report[name] = "BLOCKED"
             return None
-    initial = part("pr", lambda: (check_pr(api.get("/pulls/3"), commit), True)[1])
+    def pr_check():
+        check_pr(api.get("/pulls/" + str(PR)), commit)
+        return True
+
+    initial = part("pr", pr_check)
     if initial is None:
         report["errors"] = errors
         return report
@@ -304,19 +315,31 @@ def inspect(commit, root=ROOT, *, api=None):
         return check_jobs(jobs, detail, commit)
     ci_data = part("ci", ci)
     review_data = part("code_review", lambda: check_review(api.get("/issues/comments/" + str(SUMMARY_ID)), commit))
-    part("pr_after", lambda: (check_pr(api.get("/pulls/3"), commit), True)[1])
-    if source_data is not None:
-        report["source_detail"] = source_data
-    if ci_data is not None:
-        report["ci_detail"] = ci_data
-    if review_data is not None:
-        report["review_detail"] = review_data
+    part("pr_after", pr_check)
+    for name, detail in (("source", source_data), ("ci", ci_data), ("review", review_data)):
+        if detail is not None:
+            report[name + "_detail"] = detail
     if not errors and all(x is not None for x in (source_data, ci_data, review_data)):
         report["automated_code_qa"] = "PASS"
         report["evidence_sha256"] = sha({"repo": REPO_ID, "pr": PR_ID, "base": BASE_COMMIT,
             "source": source_data, "ci": ci_data, "review": review_data})
     report["errors"] = errors
     return report
+
+
+def preparation_status(commit=None, root=ROOT, *, api=None):
+    """User-facing overview only; never an approval or a release operation."""
+    exact = detached_commit(root) if commit is None else commit_id(commit)
+    result = inspect(exact, root, api=api)
+    if result["automated_code_qa"] == "PASS":
+        action = "OWNER_CONSENT_PREPARATION_ONLY"
+    else:
+        actions = {"pr": "VERIFY_EXACT_PR", "source": "VERIFY_EXACT_CHECKOUT",
+                   "ci": "CHECK_CI", "code_review": "CHECK_CODE_REVIEW",
+                   "pr_after": "RECHECK_EXACT_PR"}
+        action = next((actions[name] for name in actions if name in result["errors"]),
+                      "CHECK_REPORTED_ERRORS")
+    return {**result, "next_action": action, "live_release_ready": False}
 
 
 def consent_snapshot(root, commit, evidence):

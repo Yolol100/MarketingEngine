@@ -213,7 +213,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--run", action="store_true", help="blocked in this review candidate")
     mode.add_argument("--runtime-review", help="offline inventory for independently reviewed exact commit")
-    mode.add_argument("--owner-release-check", metavar="COMMIT", help="credential-free automated code QA; never releases")
+    mode.add_argument("--owner-release-check", nargs="?", const=True, metavar="COMMIT",
+                      help="read-only code QA; defaults to exact detached HEAD; never releases")
     mode.add_argument("--owner-consent", metavar="COMMIT", help="local owner consent preparation; never releases")
     args = parser.parse_args()
     try:
@@ -221,7 +222,8 @@ def main():
             from . import ga4_owner_release as owner
             gate.require_launcher()
             if args.owner_release_check is not None:
-                result = owner.inspect(args.owner_release_check)
+                commit = None if args.owner_release_check is True else args.owner_release_check
+                result = owner.preparation_status(commit)
                 print(json.dumps(result, sort_keys=True))
                 return 0 if result["automated_code_qa"] == "PASS" else 2
             owner.commit_id(args.owner_consent)

@@ -26,7 +26,7 @@ All commands use the same CLI (python -m marketing_engine or me-cli). Existing c
 The generic provider transports remain locked and live writes are not implemented. The separate V14 current-profile GA4 candidate is also NOT RELEASED. Never treat a plan, digest, local ACL observation or passing tests as account authorization. Do not disable the stop marker to resolve an error. No new installation, scheduler, paid resource or account permission is requested by start.
 
 - Setup and owner OAuth diagnostic: [owner setup](docs/owner-setup.md).
-- Current-profile GA4 pilot and owner-consent preparation: [V14 GA4 candidate](docs/v14-current-profile-ga4.md). This is not live release approval.
+- Current-profile GA4 pilot: the reviewed launcher accepts `--owner-release-check` without manually copying a commit hash. See [V14 GA4 candidate](docs/v14-current-profile-ga4.md). This is not live release approval.
 - Release requirements, rollback and monitoring: [activation checklist](docs/activation-checklist.md), [operator runbook](docs/operations.md), [V14 pilot](docs/v14-production-pilot.md), [offline monitoring](docs/offline-monitoring.md).
 - Controller integration and request binding: [integration](docs/integration.md), [controller handoff](docs/controller-handoff.md).
 - Report/validation/handoff details: [export coverage](docs/export-coverage.md), [candidate routes](docs/final-candidate.md), [offline handoffs](docs/offline-handoffs.md).
