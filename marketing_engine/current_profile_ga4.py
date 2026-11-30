@@ -106,6 +106,15 @@ def summarize_report(plan, data, zone):
         raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
     if rows and (not isinstance(rows[0], dict) or rows[0].get("dimensionValues") not in (None, [])):
         raise Blocked("INCOMPLETE_OR_UNEXPECTED_RESPONSE")
+    if rows:
+        values = rows[0].get("metricValues")
+        if not isinstance(values, list) or len(values) != 3:
+            raise Blocked("UNEXPECTED_RESPONSE")
+        for i, metric in enumerate(values):
+            pattern = r"[0-9]{1,20}" if i < 2 else r"[0-9]{1,20}(?:\.[0-9]{1,12})?"
+            value = metric.get("value") if isinstance(metric, dict) else None
+            if not isinstance(value, str) or not re.fullmatch(pattern, value):
+                raise Blocked("UNEXPECTED_RESPONSE")
     result = transport.summarize(plan, data)
     restrictions = meta.get("schemaRestrictionResponse")
     truncation = meta.get("dataTruncationReasons")

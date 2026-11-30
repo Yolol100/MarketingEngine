@@ -130,5 +130,88 @@ class CurrentProfileGA4Tests(unittest.TestCase):
             request.assert_not_called()
 
 
+    def test_metric_values_strictly_nonnegative_and_bounded(self):
+        plan, _ = pilot.build_scope(POLICY)
+        for idx, value in ((0, "-1"), (1, True), (0, "1"*21), (2, "-0.5"), (2, "NaN"), (2, None), (2, "1e999")):
+            data = copy.deepcopy(REPLY)
+            data["rows"][0]["metricValues"][idx]["value"] = value
+            with self.subTest(idx=idx, value=value), self.assertRaises(Blocked):
+                pilot.summarize_report(plan, data, POLICY["reporting_timezone"])
+
+    def simulate_owner(self, responses, *, guard_effect=None, expected_error=None):
+        plan, digest = pilot.build_scope(POLICY)
+        client = {"installed": {"client_id":"synthetic-client", "client_secret":"synthetic-secret"}}
+        with patch.object(pilot, "guard", return_value=(POLICY,plan), side_effect=guard_effect), \
+             patch.object(pilot.sys, "platform", "win32"), patch.object(pilot.sys.stdin, "isatty", return_value=True), \
+             patch.object(pilot.sys.stdout, "isatty", return_value=True), patch.object(pilot, "non_elevated_windows", return_value=True), \
+             patch.object(pilot, "read_local", return_value=client), patch.object(pilot, "inspect_desktop_client"), \
+             patch("builtins.input", return_value="READ "+digest), patch("builtins.print"), \
+             patch.object(pilot, "build_opener"), patch.object(pilot, "get_code", return_value=("code","verifier","http://127.0.0.1:12345/")) as code_flow, \
+             patch.object(pilot, "request_json", side_effect=responses) as request:
+            if expected_error is None:
+                out = pilot.run_once(Path("synthetic"), digest)
+            else:
+                with self.assertRaises(expected_error):
+                    pilot.run_once(Path("synthetic"), digest)
+                out = None
+            code_flow.assert_called_once_with(client["installed"],pilot.SCOPE)
+            return out, request.call_args_list
+
+    def test_complete_mock_flow_fixed_requests_and_no_token_output(self):
+        grant = {"access_token":"synthetic-access-token","refresh_token":"synthetic-refresh-token",
+                 "scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+        result, calls = self.simulate_owner([grant,copy.deepcopy(REPLY)])
+        self.assertEqual(len(calls),2)
+        auth, report = [c.args[1] for c in calls]
+        self.assertEqual(auth.full_url,pilot.TOKEN_URL)
+        self.assertEqual(report.full_url,"https://analyticsdata.googleapis.com/v1beta/properties/123456:runReport")
+        self.assertEqual(report.get_method(),"POST")
+        self.assertEqual(json.loads(report.data),pilot.build_scope(POLICY)[0].body)
+        self.assertEqual(report.get_header("Authorization"),"Bearer synthetic-access-token")
+        self.assertNotIn("refresh_token",grant)
+        self.assertNotIn("synthetic-access-token",json.dumps(result))
+        self.assertNotIn("synthetic-refresh-token",json.dumps(result))
+        self.assertFalse(result["tokens_persisted"])
+        self.assertFalse(result["live_write_allowed"])
+        self.assertEqual(result["summary"]["sessions"],120)
+
+    def test_unexpected_granted_scope_blocks_report(self):
+        grant = {"access_token":"synthetic-access-token","scope":"https://www.googleapis.com/auth/analytics",
+                 "token_type":"Bearer"}
+        out,calls = self.simulate_owner([grant],expected_error=Blocked)
+        self.assertIsNone(out)
+        self.assertEqual(len(calls),1)
+
+    def test_stop_after_token_blocks_report(self):
+        plan,_ = pilot.build_scope(POLICY)
+        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+        out,calls = self.simulate_owner([grant],guard_effect=[(POLICY,plan)]*3+[Blocked("READS_STOPPED")],expected_error=Blocked)
+        self.assertIsNone(out)
+        self.assertEqual(len(calls),1)
+
+    def test_stop_after_report_blocks_output(self):
+        plan,_ = pilot.build_scope(POLICY)
+        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+        out,calls = self.simulate_owner([grant,copy.deepcopy(REPLY)],guard_effect=[(POLICY,plan)]*4+[Blocked("READS_STOPPED")],expected_error=Blocked)
+        self.assertIsNone(out)
+        self.assertEqual(len(calls),2)
+
+    def test_provider_failure_does_not_retry(self):
+        from urllib.error import HTTPError
+        for status in (401,403,429,503):
+            grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+            with self.subTest(status=status):
+                out,calls = self.simulate_owner([grant,HTTPError("https://analyticsdata.googleapis.com/",status,"synthetic",None,None)],expected_error=HTTPError)
+                self.assertIsNone(out)
+                self.assertEqual(len(calls),2)
+
+    def test_provider_timeout_does_not_retry(self):
+        grant = {"access_token":"synthetic-access-token","scope":next(iter(pilot.SCOPE)),"token_type":"Bearer"}
+        out,calls = self.simulate_owner([grant,TimeoutError()],expected_error=TimeoutError)
+        self.assertIsNone(out)
+        self.assertEqual(len(calls),2)
+
+
+
 if __name__ == "__main__":
     unittest.main()
