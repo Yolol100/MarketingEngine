@@ -33,6 +33,13 @@ class CurrentProfileGA4Tests(unittest.TestCase):
                 with patch.dict(os.environ, {"LOCALAPPDATA": str(spoofed)}, clear=True):
                     self.assertEqual(pilot.profile_root(), expected.resolve())
 
+    def test_profile_root_blocks_if_both_windows_apis_fail_even_with_env_value(self):
+        with patch.object(pilot.sys, "platform", "win32"), \
+             patch.object(pilot.ctypes, "WinDLL", side_effect=OSError("fixture"), create=True), \
+             patch.dict(os.environ, {"LOCALAPPDATA": "C:\\spoofed\\Local"}):
+            with self.assertRaisesRegex(Blocked, "WINDOWS_PROFILE_PATH_UNAVAILABLE"):
+                pilot.windows_local_app_data()
+
     def test_profile_root_rejects_non_windows_known_folder_lookup(self):
         with patch.object(pilot.sys, "platform", "linux"):
             with self.assertRaisesRegex(Blocked, "WINDOWS_PROFILE_REQUIRED"):
@@ -275,6 +282,28 @@ class CurrentProfileGA4Tests(unittest.TestCase):
         self.assertEqual(len(calls),2)
 
 
+
+    def test_main_rearms_real_profile_not_spoofed_localappdata(self):
+        for env in ({}, {"LOCALAPPDATA": "spoofed"}):
+            with tempfile.TemporaryDirectory() as tmp:
+                actual = Path(tmp) / "actual-local-appdata"
+                actual_profile = actual / "Webactueel" / "MarketingEngine"
+                actual_profile.mkdir(parents=True)
+                spoofed = Path(tmp) / "spoofed-local-appdata"
+                spoofed_profile = spoofed / "Webactueel" / "MarketingEngine"
+                spoofed_profile.mkdir(parents=True)
+                local_env = {} if not env else {"LOCALAPPDATA": str(spoofed)}
+                with self.subTest(localappdata="missing" if not env else "spoofed"), \
+                     patch.object(pilot, "CURRENT_PROFILE_GA4_RELEASED", True), \
+                     patch.object(pilot, "windows_local_app_data", return_value=actual), \
+                     patch.dict(os.environ, local_env, clear=True), \
+                     patch.object(pilot, "read_local", return_value=POLICY), \
+                     patch.object(pilot, "_run_once_in_attempt", side_effect=Blocked("SYNTHETIC_PRELEASE_FAILURE")), \
+                     patch("sys.argv", ["ga4_pilot_launcher.py", "--run"]), \
+                     patch("builtins.print"):
+                    self.assertEqual(pilot.main(), 2)
+                self.assertTrue((actual_profile / "STOP_ALL_READS.flag").is_file())
+                self.assertFalse((spoofed_profile / "STOP_ALL_READS.flag").exists())
 
     def test_noninteractive_terminal_blocks_before_auth(self):
         plan, digest = pilot.build_scope(POLICY)
