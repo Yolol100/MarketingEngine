@@ -1,6 +1,8 @@
 """JSON-only CLI; fixed commands, no write path."""
 import argparse
 import json
+import os
+from pathlib import Path
 import sqlite3
 from .core import Blocked, OPERATIONS, build_plan, load_config
 from .transport import execute
@@ -39,10 +41,16 @@ class JsonArgumentParser(argparse.ArgumentParser):
         raise Blocked("INVALID_ARGUMENTS")
 
 
-def report_args(commands, name, operations, *, dates=True, required_dates=False):
+def config_args(commands, name, *, client=False):
     p = commands.add_parser(name)
     p.add_argument("--config", required=True)
-    p.add_argument("--client", required=True)
+    if client:
+        p.add_argument("--client", required=True)
+    return p
+
+
+def report_args(commands, name, operations, *, dates=True, required_dates=False):
+    p = config_args(commands, name, client=True)
     p.add_argument("--operation", required=True, choices=sorted(operations))
     if dates:
         p.add_argument("--start", required=required_dates)
@@ -50,8 +58,8 @@ def report_args(commands, name, operations, *, dates=True, required_dates=False)
     return p
 
 
-def main(argv=None):
-    parser = JsonArgumentParser(prog="me-cli")
+def build_parser():
+    parser = JsonArgumentParser(prog="me-cli", description="MarketingEngine: use start for the compact offline overview.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("capabilities")
     commands.add_parser("doctor")
@@ -76,8 +84,7 @@ def main(argv=None):
     p = report_args(commands, "review-final-evidence", final.EVIDENCE, dates=False)
     p.add_argument("--capture", required=True)
     for cmd in ("review-editor-archive", "looker-link", "prepare-paused-campaign", "cloud-access-plan", "read-cloud-access"):
-        p=commands.add_parser(cmd)
-        p.add_argument("--config",required=True); p.add_argument("--client",required=True)
+        p = config_args(commands, cmd, client=True)
         if cmd=="review-editor-archive":
             p.add_argument("--archive",required=True); p.add_argument("--receipt",required=True)
         elif cmd=="looker-link":
@@ -93,8 +100,7 @@ def main(argv=None):
             p.add_argument("--capture", required=True)
             p.add_argument("--before-backup")
     for cmd in ("prepare-gemini-request", "review-gemini-usage"):
-        p = commands.add_parser(cmd)
-        p.add_argument("--config", required=True); p.add_argument("--client", required=True)
+        p = config_args(commands, cmd, client=True)
         p.add_argument("--parameters", required=True)
         if cmd == "review-gemini-usage": p.add_argument("--capture", required=True)
     p = report_args(commands, "prepare-provider-intent", validation.OPERATIONS, dates=False)
@@ -113,14 +119,10 @@ def main(argv=None):
     p.add_argument("--observed",required=True)
     p.add_argument("--key",action="append",required=True)
     p.add_argument("--delimiter",choices=(",",";","tab"),default=",")
-    p = commands.add_parser("runtime-health")
-    p.add_argument("--config",required=True)
-    p = commands.add_parser("watchdog-check")
-    p.add_argument("--config",required=True)
+    for cmd in ("runtime-health", "watchdog-check"):
+        config_args(commands, cmd)
     for cmd in ("monitor-sample", "monitor-status"):
-        p = commands.add_parser(cmd)
-        p.add_argument("--config", required=True)
-        p.add_argument("--monitor-id", required=True)
+        config_args(commands, cmd).add_argument("--monitor-id", required=True)
     p = commands.add_parser("compare-gtm-exports")
     p.add_argument("--left", required=True)
     p.add_argument("--right", required=True)
@@ -133,15 +135,14 @@ def main(argv=None):
     p = report_args(commands, "read-report", COLLECTABLE)
     p.add_argument("--confirm-plan", required=True)
     p.add_argument("--output")
-    p = report_args(commands, "export-recorded-optional", OPTIONAL_REPORTS)
-    p.add_argument("--capture", required=True)
-    p.add_argument("--output")
-    p = report_args(commands, "export-recorded-ads", ADS_REPORTS)
-    p.add_argument("--capture", required=True)
-    p.add_argument("--output")
-    p = report_args(commands, "export-recorded-report", REPORTS_WITH_PAGES, required_dates=True)
-    p.add_argument("--capture", required=True)
-    p.add_argument("--output")
+    for cmd, operations, required_dates in (
+        ("export-recorded-optional", OPTIONAL_REPORTS, False),
+        ("export-recorded-ads", ADS_REPORTS, False),
+        ("export-recorded-report", REPORTS_WITH_PAGES, True),
+    ):
+        p = report_args(commands, cmd, operations, required_dates=required_dates)
+        p.add_argument("--capture", required=True)
+        p.add_argument("--output")
     p = commands.add_parser("check-export")
     p.add_argument("--file", required=True)
     p.add_argument("--delimiter", choices=(",",";","tab"), default=",")
@@ -158,21 +159,16 @@ def main(argv=None):
     p = commands.add_parser("google-checklist")
     p.add_argument("--summary", action="store_true")
     commands.add_parser("browser-fixture")
-    p = commands.add_parser("auth-preflight")
-    p.add_argument("--config", required=True)
-    p.add_argument("--client", required=True)
+    p = config_args(commands, "auth-preflight", client=True)
     p.add_argument("--provider", choices=sorted(AUTH), required=True)
     p.add_argument("--oauth-client")
     p.add_argument("--project")
     for command in ("fingerprint", "controller-plan"):
-        p = commands.add_parser(command)
-        p.add_argument("--config", required=True)
+        p = config_args(commands, command)
         p.add_argument("--manifest", required=True)
         if command == "controller-plan":
             p.add_argument("--request", required=True)
-    p = commands.add_parser("audit-plan")
-    p.add_argument("--config", required=True)
-    p.add_argument("--client", required=True)
+    p = config_args(commands, "audit-plan", client=True)
     p.add_argument("--start", required=True)
     p.add_argument("--end", required=True)
     p = commands.add_parser("review-measurement")
@@ -181,9 +177,39 @@ def main(argv=None):
         p = report_args(commands, command, OPERATIONS)
         if command == "read":
             p.add_argument("--confirm-plan", required=True)
+    p = commands.add_parser("start", help="One compact local status and next-step overview")
+    p.add_argument("--config", help="Optional private config; otherwise use the standard current Windows profile if available")
+    return parser
+
+
+def start_overview(config=None):
+    """Reuse existing local checks; no setup, provider request or release."""
+    runtime = doctor()
+    result = {"status": "LOCAL_OVERVIEW_ONLY", "python_supported": runtime["python_supported"],
+              "profile_check": "NOT_RUN", "production": runtime["production"],
+              "provider_access": runtime["provider_access"], "live_write_allowed": runtime["live_write_allowed"],
+              "next_step": "Choose a private config with --config, or use an offline task.",
+              "tasks": {"plan": "audit-plan", "reports": "plan", "exports": "google-checklist --summary",
+                        "file_check": "check-export", "advanced": "capabilities"}}
+    if config is None and runtime["platform"] == "Windows" and os.environ.get("LOCALAPPDATA"):
+        config = Path(os.environ["LOCALAPPDATA"]) / "Webactueel" / "MarketingEngine" / "clients.json"
+    if config is not None:
+        health = watchdog_check(config)
+        result.update(profile_check="NO_DRIFT_OBSERVED" if health["watchdog_pass"] else "ATTENTION_REQUIRED",
+                      watchdog_pass=health["watchdog_pass"], issues=health["issues"],
+                      stop_marker=health["stop_marker"],
+                      next_step=("Use an offline task. Live release is separate." if health["watchdog_pass"]
+                                 else "Resolve the listed local issues; use watchdog-check for details."))
+    return result
+
+
+def main(argv=None):
+    parser = build_parser()
     try:
         a = parser.parse_args(argv)
-        if a.command == "capabilities":
+        if a.command == "start":
+            result = start_overview(a.config)
+        elif a.command == "capabilities":
             result = {"version": __version__, "status": "CANDIDATE",
                       "operations": sorted(OPERATIONS), "production": "BLOCKED",
                       "offline_report_planners": sorted(REPORTS),
@@ -287,15 +313,12 @@ def main(argv=None):
             result = report_preview(cfg, a.client, a.operation, a.start, a.end)
         elif a.command == "read-report":
             result = execute_report(a.config,a.client,a.operation,a.start,a.end,a.confirm_plan,a.output)
-        elif a.command == "export-recorded-optional":
+        elif a.command in ("export-recorded-optional", "export-recorded-ads", "export-recorded-report"):
             _, cfg = load_config(a.config)
-            result = export_optional_capture(cfg,a.client,a.operation,a.start,a.end,a.capture,a.output)
-        elif a.command == "export-recorded-ads":
-            _, cfg = load_config(a.config)
-            result = export_ads_capture(cfg,a.client,a.operation,a.start,a.end,a.capture,a.output)
-        elif a.command == "export-recorded-report":
-            _, cfg = load_config(a.config)
-            result = export_recorded_report(cfg,a.client,a.operation,a.start,a.end,a.capture,a.output)
+            exporter = {"export-recorded-optional": export_optional_capture,
+                        "export-recorded-ads": export_ads_capture,
+                        "export-recorded-report": export_recorded_report}[a.command]
+            result = exporter(cfg, a.client, a.operation, a.start, a.end, a.capture, a.output)
         elif a.command == "check-export":
             result = check_export(a.file,"\t" if a.delimiter=="tab" else a.delimiter,a.verify_zip)
         elif a.command == "inventory-files":

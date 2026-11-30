@@ -4,13 +4,13 @@ import json
 from dataclasses import replace
 from decimal import Decimal
 from urllib.parse import urlencode,urlsplit
-from .core import Blocked, stop_requested, MAX_RESPONSE, SLUG, audit, bounded_json_loads, load_config
-from .export_check import _read_bound
+from .core import Blocked, stop_requested, MAX_RESPONSE, SLUG, audit, load_config
+from .export_check import _read_json
 from .planning import OPERATIONS as PLANNING, plan as planning_plan
 from .planning_results import assemble_planning
 from .targeted_plans import TARGETED_REPORTS, targeted_plan
 from .targeted_review import PAGED_TARGETS, review_capture
-from .report_pages import _write_new_csv, MAX_ROWS
+from .report_pages import _write_new_csv, MAX_ROWS, _replay_recorded_pages
 from .report_collect import MAX_CAPTURE_BYTES, _bad_json
 from .ads_pages import _token
 from . import transport
@@ -109,13 +109,9 @@ def collect(cfg,client,operation,params,start,end,get_page,*,before_page=lambda:
                  "live_read_allowed":False,"live_write_allowed":False}
 
 def load_json(path,max_bytes,*,parse_float=float):
-    suffix,raw=_read_bound(path)
-    if suffix!=".json" or len(raw)>max_bytes:
-        raise Blocked("PARAMETERIZED_JSON_REQUIRED")
-    try:
-        return bounded_json_loads(raw,parse_float=parse_float),hashlib.sha256(raw).hexdigest()
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("INVALID_PARAMETERIZED_JSON") from None
+    value,raw=_read_json(path, required_code="PARAMETERIZED_JSON_REQUIRED",
+        invalid_code="INVALID_PARAMETERIZED_JSON", max_bytes=max_bytes, parse_float=parse_float)
+    return value,hashlib.sha256(raw).hexdigest()
 
 def execute(config_path,client,operation,parameters,start,end,confirm,output=None):
     path,cfg=load_config(config_path)
@@ -166,18 +162,8 @@ def export_recorded_planning(cfg,client,operation,capture_path,output=None):
     base=build(cfg,client,operation,params)
     if capture["plan_sha256"]!=base.digest:
         raise Blocked("PLAN_MISMATCH")
-    index=0
-    def replay(plan,token):
-        nonlocal index
-        if index>=len(capture["pages"]):
-            raise Blocked("REPORT_PAGES_INCOMPLETE")
-        p=capture["pages"][index]; index+=1
-        if not isinstance(p,dict) or set(p)!={"request_sha256","response"} or p["request_sha256"]!=page_plan(plan,token).digest:
-            raise Blocked("REPORT_PAGE_REQUEST_MISMATCH")
-        return p["response"]
-    blob,result=collect(cfg,client,operation,params,None,None,replay)
-    if index!=len(capture["pages"]):
-        raise Blocked("REPORT_PAGE_AFTER_END")
+    blob,result=_replay_recorded_pages(capture["pages"],page_plan,
+        lambda replay:collect(cfg,client,operation,params,None,None,replay))
     if output is not None:
         _write_new_csv(output,blob)
     return {**result,"status":"RECORDED_PLANNING_REPORT_ASSEMBLED",

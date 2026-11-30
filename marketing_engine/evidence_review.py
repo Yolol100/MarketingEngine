@@ -6,13 +6,12 @@ import re
 import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
-from .core import Blocked, SLUG, valid_field, bounded_json_loads
-from .export_check import _read_bound
+from .core import Blocked, SLUG, valid_field
+from .export_check import _read_json, MAX_BYTES
 from .report_pages import _safe_cell, _write_new_csv
 from .measurement import review as review_measurement
 from .seo_evidence import review_lighthouse, review_html, safe_url
 from .config_evidence import ROUTES as CONFIG_ROUTES, review as review_config_evidence
-from .export_check import MAX_BYTES
 
 RESEARCH=frozenset(("research.autocomplete","research.people_also_ask","research.related_searches"))
 CONSENT_CASES=frozenset(("initial","reject","accept","revoke"))
@@ -98,13 +97,8 @@ def _mp(data):
 def review(cfg,client,operation,filename,output=None):
     if operation not in OPERATIONS or not isinstance(client,str) or not SLUG.fullmatch(client) or client not in cfg["clients"]:
         raise Blocked("INVALID_EVIDENCE_ROUTE")
-    suffix,raw=_read_bound(filename)
-    if suffix!=".json" or len(raw)>(MAX_BYTES if operation in SEO else 1024*1024):
-        raise Blocked("INVALID_EVIDENCE_FILE")
-    try:
-        envelope=bounded_json_loads(raw)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("INVALID_EVIDENCE_FILE") from None
+    envelope,raw=_read_json(filename, required_code="INVALID_EVIDENCE_FILE",
+        invalid_code="INVALID_EVIDENCE_FILE", max_bytes=MAX_BYTES if operation in SEO else 1024*1024)
     if (not isinstance(envelope,dict) or set(envelope)!={"schema_version","operation","client","target","source","observed_at","data"}
         or type(envelope["schema_version"]) is not int or envelope["schema_version"]!=1
         or envelope["operation"]!=operation or envelope["client"]!=client):

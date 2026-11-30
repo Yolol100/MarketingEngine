@@ -14,8 +14,8 @@ from pathlib import Path
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .core import Blocked, bounded_json_loads, private_path
-from .export_check import _read_bound
+from .core import Blocked, private_path
+from .export_check import _read_json
 from .local_exports import SENSITIVE, _bound_path, _directory_stamp, _unsafe
 from .report_plans import GA4, GSC, report_plan
 
@@ -349,14 +349,26 @@ def _write_new_artifact(filename,blob,*,suffix):
             except (OSError,Blocked):
                 pass
 
+def _replay_recorded_pages(pages, derive, collect):
+    """Consume only the recorded pages bound to each derived request."""
+    index=0
+    def replay(plan,cursor):
+        nonlocal index
+        if index>=len(pages):
+            raise Blocked("REPORT_PAGES_INCOMPLETE")
+        page=pages[index]; index+=1
+        if (not isinstance(page,dict) or set(page)!={"request_sha256","response"} or
+            page["request_sha256"]!=derive(plan,cursor).digest):
+            raise Blocked("REPORT_PAGE_REQUEST_MISMATCH")
+        return page["response"]
+    result=collect(replay)
+    if index!=len(pages):
+        raise Blocked("REPORT_PAGE_AFTER_END")
+    return result
+
 def export_recorded_report(cfg,client,operation,start,end,capture_path,output_path=None):
-    suffix,raw=_read_bound(capture_path)
-    if suffix!=".json":
-        raise Blocked("REPORT_CAPTURE_JSON_REQUIRED")
-    try:
-        capture=bounded_json_loads(raw)
-    except (ValueError,UnicodeError,RecursionError):
-        raise Blocked("INVALID_REPORT_CAPTURE") from None
+    capture,_=_read_json(capture_path, required_code="REPORT_CAPTURE_JSON_REQUIRED",
+        invalid_code="INVALID_REPORT_CAPTURE")
     blob,result=assemble(cfg,client,operation,start,end,capture)
     if output_path is not None:
         _write_new_csv(output_path,blob)
