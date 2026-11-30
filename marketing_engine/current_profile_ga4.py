@@ -1,7 +1,7 @@
 """Review-only current-profile GA4 pilot. No runtime release or stored tokens."""
 import argparse
+import ctypes
 import json
-import os
 import re
 import secrets
 import ssl
@@ -28,8 +28,62 @@ METRICS = ("sessions", "activeUsers", "keyEvents")
 POLICY_NAME = "ga4-pilot.json"
 
 
+def windows_local_app_data():
+    """Resolve the current token's Local AppData via Windows, never an env var."""
+    if sys.platform != "win32":
+        raise Blocked("WINDOWS_PROFILE_REQUIRED")
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16),
+                    ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_ubyte * 8)]
+    folder = GUID(0xF1B32785, 0x6FBA, 0x4FCF,
+                  (ctypes.c_ubyte * 8)(0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91))
+    value = None
+    try:
+        shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+        ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+        get_known = shell32.SHGetKnownFolderPath
+        get_known.argtypes = [ctypes.POINTER(GUID), ctypes.c_uint32, ctypes.c_void_p,
+                              ctypes.POINTER(ctypes.POINTER(ctypes.c_wchar))]
+        get_known.restype = ctypes.c_long
+        raw = ctypes.POINTER(ctypes.c_wchar)()
+        result = get_known(ctypes.byref(folder), 0, None, ctypes.byref(raw))
+        if result == 0 and raw:
+            try:
+                value = ctypes.wstring_at(raw)
+            finally:
+                free = ole32.CoTaskMemFree
+                free.argtypes = [ctypes.c_void_p]
+                free.restype = None
+                free(ctypes.cast(raw, ctypes.c_void_p))
+        elif raw:
+            free = ole32.CoTaskMemFree
+            free.argtypes = [ctypes.c_void_p]
+            free.restype = None
+            free(ctypes.cast(raw, ctypes.c_void_p))
+    except (AttributeError, OSError):
+        value = None
+    if not value:
+        # Older Windows API fallback; it also resolves the current token's
+        # known folder and does not consult LOCALAPPDATA.
+        try:
+            shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+            buffer = ctypes.create_unicode_buffer(32768)
+            get_legacy = shell32.SHGetFolderPathW
+            get_legacy.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
+                                   ctypes.c_uint32, ctypes.POINTER(ctypes.c_wchar)]
+            get_legacy.restype = ctypes.c_long
+            if get_legacy(None, 0x001C, None, 0, buffer) == 0:
+                value = buffer.value
+        except (AttributeError, OSError):
+            value = None
+    path = Path(value) if isinstance(value, str) and value else None
+    if path is None or not path.is_absolute() or not re.fullmatch(r"[A-Za-z]:", path.drive):
+        raise Blocked("WINDOWS_PROFILE_PATH_UNAVAILABLE")
+    return path
+
+
 def profile_root():
-    return private_path(Path(os.environ["LOCALAPPDATA"]) / "Webactueel" / "MarketingEngine")
+    return private_path(windows_local_app_data() / "Webactueel" / "MarketingEngine")
 
 
 def read_local(path):

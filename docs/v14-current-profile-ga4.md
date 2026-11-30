@@ -1,10 +1,14 @@
 # V14 current-profile GA4 read candidate (NOT RELEASED)
 
 One interactive report on the owner's existing non-elevated Windows user.
-No background service, OS egress isolation, Ads write, unattended refresh,
-persistent tokens or production release. Same-user processes can access its
-files/memory. Do not commit actual OAuth documents, account identifiers,
-approval records, runtime snapshots, report data, or reviewer private keys.
+The profile root is resolved with the Windows Known Folder API for the current
+process token; LOCALAPPDATA environment overrides are ignored. If both the
+modern and legacy Windows folder APIs fail, the run blocks rather than falling
+back to an environment value. No background service, OS egress isolation, Ads
+write, unattended refresh, persistent tokens or production release. Same-user
+processes can access its files/memory. Do not commit actual OAuth documents,
+account identifiers, approval records, runtime snapshots, report data, or
+reviewer private keys.
 
 ## Start: one read-only status check
 

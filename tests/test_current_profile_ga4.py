@@ -1,6 +1,7 @@
 """Offline fixtures only. No real auth, customer IDs or provider requests."""
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,32 @@ REPLY = {"metricHeaders": [{"name": n} for n in pilot.METRICS],
 
 
 class CurrentProfileGA4Tests(unittest.TestCase):
+    def test_profile_root_ignores_missing_and_spoofed_localappdata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            actual = Path(tmp) / "actual-local-appdata"
+            expected = actual / "Webactueel" / "MarketingEngine"
+            expected.mkdir(parents=True)
+            spoofed = Path(tmp) / "spoofed-local-appdata"
+            (spoofed / "Webactueel" / "MarketingEngine").mkdir(parents=True)
+            with patch.object(pilot, "windows_local_app_data", return_value=actual):
+                with patch.dict(os.environ, {}, clear=True):
+                    self.assertEqual(pilot.profile_root(), expected.resolve())
+                with patch.dict(os.environ, {"LOCALAPPDATA": str(spoofed)}, clear=True):
+                    self.assertEqual(pilot.profile_root(), expected.resolve())
+
+    def test_profile_root_rejects_non_windows_known_folder_lookup(self):
+        with patch.object(pilot.sys, "platform", "linux"):
+            with self.assertRaisesRegex(Blocked, "WINDOWS_PROFILE_REQUIRED"):
+                pilot.windows_local_app_data()
+
+    @unittest.skipUnless(pilot.sys.platform == "win32", "Windows Known Folder API only")
+    def test_windows_local_app_data_is_current_user_known_folder(self):
+        resolved = pilot.windows_local_app_data()
+        self.assertTrue(resolved.is_absolute())
+        self.assertTrue(resolved.is_dir())
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(Path(resolved.anchor) / "spoofed")}):
+            self.assertEqual(pilot.windows_local_app_data(), resolved)
+
     def test_release_default_and_preview(self):
         self.assertFalse(pilot.CURRENT_PROFILE_GA4_RELEASED)
         p = pilot.preview(POLICY)
