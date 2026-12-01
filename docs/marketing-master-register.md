@@ -683,3 +683,38 @@ restrictions, exact ratios/thresholds, data-quality blocks, redaction and
 the absence of authorization/network dispatch. The earlier master matrix
 remains a candidate inventory. No provider validation or production
 release is granted; both transport release flags remain false.
+
+
+## Recorded Ads reports and daily optimization overview
+
+The existing `marketing_engine/ads_optimization_pipeline.py` joins explicitly
+selected recorded current and previous campaign reports, account settings and
+campaign settings through the existing fixed report assemblers. The review
+is limited to one client/account and at most 100 selected campaigns. It
+checks account/campaign scope, equal adjacent periods, declared measurement
+QA, metric availability and account-local snapshot dates. Source captures,
+measurement manifests and local review receipts remain unauthenticated.
+Missing report rows are not zero activity; absent conversion value is not
+zero revenue or verified ROAS.
+
+The daily command records a create-only receipt per UTC day in an explicitly
+selected private directory outside the checkout. The status command observes
+current and previous slots, checks the receipt binding, and flags missing
+slots or required review. This is not a running scheduler, authenticated
+heartbeat, provider ingestion or alert delivery. No automatic application,
+mutation, budget change or provider transport is included.
+
+```sh
+python -m marketing_engine.ads_optimization_pipeline run --config PRIVATE_CONFIG --client CLIENT --directory PRIVATE_DIRECTORY --bundle PRIVATE_BUNDLE
+python -m marketing_engine.ads_optimization_pipeline status --config PRIVATE_CONFIG --client CLIENT --directory PRIVATE_DIRECTORY
+python -m unittest discover -s tests -p test_ads_optimization_pipeline.py -v
+```
+
+The new nine synthetic test methods exercise actual fixed report assembly,
+priority ordering, unavailable rows/metrics, conversion rounding, measurement
+failure, scope tampering, private create-only daily receipts, duplicate runs,
+missing slots, receipt integrity and UTC rollover. Test success, if confirmed
+by CI, establishes only offline behavior. A real collection pipeline,
+authenticated account/measurement provenance, deployment of a separately
+authorized scheduler, monitoring delivery, and provider/release acceptance
+remain open.
