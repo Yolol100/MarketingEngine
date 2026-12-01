@@ -30,6 +30,8 @@ REQUIRED = {
     'test_ga4_signer_probe.ProbeTests.test_challenge_cli',
     'test_ga4_signer_probe.ProbeTests.test_signature_and_rejections',
     'test_ga4_owner_execution.OwnerExecutionCryptoTests.test_wrong_scope_signature_nonce_or_subject_never_reports',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_registry_scope_status_separate_or_exact',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_registry_scope_status_rejects_conflicts',
     'test_ga4_owner_pilot.OwnerPilotTests.test_main_inspection_requires_exact_main_ref_integration_source_and_ci',
     'test_ga4_owner_pilot.OwnerPilotTests.test_main_inspection_rejects_ref_pr_ancestry_and_native_step_drift',
     'test_ga4_owner_pilot.OwnerPilotTests.test_main_workflow_blob_pin_is_separate_from_pilot_workflow',
