@@ -519,3 +519,70 @@ The v1.0 approval contract has no actions for these edits. All edit proposals
 remain review-only; no signed approval issuance, provider validation, actual
 account acceptance, writes or release. The master matrix remains a candidate
 inventory. No customer data, live snapshots or receipts belong in this repo.
+
+
+## Cross-channel child-resource edit candidate
+
+`marketing_engine/ads_cross_channel_edit_candidate.py` extends existing
+Search edit proposals without broadening the provider transport or the
+external v1.0 approval contract.
+
+| Variant | Group status/removal | Individual ad status/removal | Mutable text proposal | Daily budget proposal |
+|---|---|---|---|---|
+| Search | AdGroup | AdGroupAd | RSA | Yes |
+| Standard Shopping | AdGroup | AdGroupAd | Not included | Yes |
+| Retail PMax | AssetGroup | Not applicable | Not included | Yes |
+| Standard PMax | AssetGroup | Not applicable | Not included | Yes |
+| Display | AdGroup | AdGroupAd | Not included | Yes |
+| Discover-image Demand Gen | AdGroup | AdGroupAd | Not included | Yes |
+| App install | AdGroup | Unsupported | App ad | Yes |
+
+All entries are offline candidates, not verified account or API execution.
+The module checks one declared paused TEST parent, channel, variant, exact
+customer and manager scope, existing dedicated daily budget, declared complete
+inventory, absence of experiments and dependent campaigns, and bounded
+resource IDs. For removal it requires a paused resource, reviewed dependencies,
+at least one declared remaining sibling, irreversibility acknowledgment and a
+backup manifest fingerprint. None of these declarations is authenticated.
+A remaining sibling does not prove eligibility or complete dependency coverage.
+
+Group operations use AdGroup for Search, Shopping, Display, Demand Gen and App;
+PMax uses AssetGroup. Status or removal of a conventional individual ad uses
+AdGroupAd, whereas RSA/App text content uses AdOperation for the underlying
+Ad resource. App ads cannot individually be paused or removed after creation;
+pause their parent AdGroup instead. RSA and App text edits replace only
+the headline/description lists using explicit field masks; pinned or dynamic
+text is excluded, and one declared association, paused group and claims
+review are required. RSA must also be paused. Other ad formats, image or video
+replacement, asset uploads, PMax asset-link editing, arbitrary URL/field edits,
+cross-channel targeting and shared budgets are not included.
+
+Dedicated daily budget proposals reuse existing limit checks for all seven
+variants. Demand Gen additionally requires a declared v26 currency-constant
+minimum and evidence fingerprint; no numeric minimum in a fixture is real
+provider evidence. Other types also require a declared applicable minimum.
+Actual current budget, provider minimum, past spend and remaining monthly
+exposure remain unverified. No budget increase or decrease is executed.
+
+Official references used in this increment:
+- https://developers.google.com/google-ads/api/docs/responsive-search-ads/mutate-ads
+- https://developers.google.com/google-ads/api/docs/app-campaigns/create-ad-group
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AdGroupAdOperation
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AdGroupOperation
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AssetGroupOperation
+- https://developers.google.com/google-ads/api/reference/rpc/v26/MutateOperation
+- https://developers.google.com/google-ads/api/docs/campaigns/budgets/restrictions-errors
+
+```sh
+python -m marketing_engine.ads_cross_channel_edit_candidate --config PRIVATE_CONFIG --client CLIENT --parameters PRIVATE_PARAMS --baseline PRIVATE_BASELINE
+python -m unittest discover -s tests -p test_ads_cross_channel_edit_candidate.py -v
+```
+
+Seven synthetic test methods cover exact requests for supported variants,
+resource and state guards, unsupported App/PMax ad lifecycle, content field
+masks, declared minimums, removal impact, redaction, and rejection by both
+existing transport paths and shared approval. Every generated request is
+validateOnly=true and partialFailure=false. The module prints only redacted
+review fingerprints and blocked statuses. No corresponding v1.0 approval
+action is added. Existing release flags and master-register acceptance remain
+unchanged; real provider validation and explicit authority are mandatory.
