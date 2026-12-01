@@ -28,6 +28,7 @@ def build(cfg, client, params, baseline, merchant):
         cfg, client, baseline, "CREATE_PAUSED_SEARCH")
     merchant_id = f.target(cfg, client, "merchant_account_id")
     f.token(merchant_id, r"[1-9][0-9]{0,18}")
+    search.need(int(merchant_id) <= 2**63 - 1, "RETAIL_CANDIDATE_MERCHANT_ID_RANGE")
     f.exact(merchant, ("schema_version", "environment", "ads_customer_id",
                        "merchant_account_id", "link_status", "feed_label",
                        "product_scope", "inventory_type", "website_origin"))
