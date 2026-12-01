@@ -109,3 +109,36 @@ live access blocked and the zero-cost policy intact. They are not a runtime
 security enforcement layer. Do not change live flags or approval contracts to
 satisfy these tests. Actual account rights, methods, pricing, integrations and
 production QA remain unverified.
+
+## API method-matrix candidate
+
+The companion [method matrix](../contracts/marketing-method-matrix.v1.json)
+maps all 269 requirements to 110 reusable route groups across 22 profiles.
+There are 423 requirement-to-route links and 324 method/workflow work items
+after expanding simple slash-separated method families.
+
+Run from the reviewed repository checkout:
+
+```sh
+python -m scripts.marketing_master_status --summary
+python -m scripts.marketing_master_status --requirement master.ads.activation
+python -m scripts.marketing_master_status --worklist
+python -m unittest discover -s tests -p test_marketing_method_matrix.py -v
+```
+
+This is a **candidate decomposition**, not an exhaustive API inventory or a
+provider capability grant. A route may contain several verbs, different
+versions, or a native workflow. Its scope list and risk label are planning
+hints only. For each individual work item, resolve the exact method/version,
+field mask, least-privilege scope, target, actual account role, entitlement,
+quota and cost; split any remaining compound labels; verify positive and
+negative tests, rollback, and provider readback before implementation and
+release. Source observations refer to group-level method lists, not a
+verification of every row. Existing legacy code coverage is read from the
+original catalog; no legacy or new live capability is promoted.
+
+The diagnostic checks the master Git blob, complete requirement coverage,
+route links, mandatory evidence fields and fail-closed candidate declarations.
+It runs without contacting providers, reading credentials or changing state.
+It is not the runtime approval verifier. All candidate work items are blocked;
+the existing GA4 owner pilot and independent authorization remain required.
