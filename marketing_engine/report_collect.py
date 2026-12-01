@@ -60,7 +60,7 @@ def verify_base(base):
     if expected!=base:
         raise Blocked("ENDPOINT_BLOCKED")
 
-def collect(cfg,client,operation,start,end,get_page,*,before_page=lambda:None):
+def _collect_with_capture(cfg,client,operation,start,end,get_page,*,before_page=lambda:None):
     """Collect in memory using a caller-supplied transport, then validate/assemble.
     No credentials, writes, or network implementation in this pure orchestration.
     """
@@ -141,6 +141,7 @@ def collect(cfg,client,operation,start,end,get_page,*,before_page=lambda:None):
     else:
         raise Blocked("REPORT_PAGE_LIMIT")
     before_page()
+    capture=None
     if operation in ADS_REPORTS or operation in GA4 or operation in GSC:
         ads=operation in ADS_REPORTS
         capture={"schema_version":1 if ads else 2,"plan_sha256":base.digest,"pages":captures}
@@ -150,7 +151,14 @@ def collect(cfg,client,operation,start,end,get_page,*,before_page=lambda:None):
         blob,result=assemble_optional(base,responses)
     return blob,{**result,"status":"REPORT_COLLECTED","capture_origin":"CALLER_SUPPLIED_TRANSPORT",
                  "request_binding":"DERIVED_FIXED_PAGE_REQUESTS","provider_identity":"UNVERIFIED",
-                 "provider_status":"NOT_RUN","live_read_allowed":False,"live_write_allowed":False}
+                 "provider_status":"NOT_RUN","live_read_allowed":False,"live_write_allowed":False},capture
+
+
+def collect(cfg,client,operation,start,end,get_page,*,before_page=lambda:None):
+    """Preserve the existing public collector result; no transport changes."""
+    blob,result,_=_collect_with_capture(cfg,client,operation,start,end,get_page,
+                                        before_page=before_page)
+    return blob,result
 
 def _bad_json():
     raise TypeError("non-JSON value")
