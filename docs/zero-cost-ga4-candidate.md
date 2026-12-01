@@ -103,3 +103,28 @@ signing environment, verify a non-exportable P-256 key and trusted attestation,
 and test owner authorization and challenge interoperability. Do not change
 the owner acceptance verifier or provision a persistent key on the runtime
 profile merely because this discovery succeeds.
+
+## Independent signer and agency registry reconciliation
+
+A hardware-provider capability check on the reporting runtime is not an
+independent signing environment. The zero-additional-cost option remains
+an already-owned, independently controlled signer with a non-exportable,
+attested P-256 key. Verify the appropriate trusted vendor attestation chain,
+exact public key, fresh challenge, usage/export policy, independent access
+control and a negative test from the reporting identity. The owner provisions
+the trust anchor through a separately controlled release process; an editable
+local key or request must not select its own trust anchor. The enterprise CA
+TPM attestation route documented by Microsoft is RSA-only. Do not create a
+key, substitute software signing, incur charges or relabel local evidence as
+Cloud HSM attestation merely to satisfy the existing verifier. An unavailable
+independent environment remains a release blocker.
+
+The private pilot and the general clients.json registry are distinct.
+Report SEPARATE_PILOT_ONLY, REGISTRY_GA4_NOT_CONFIGURED or REGISTRY_TARGET_MATCHED.
+A property assigned to another alias or a conflicting property on the same
+alias now blocks the owner context. Local matching is not proof of Google
+permissions or ownership. The check does not register customers. Any later
+authorized registry edit changes the config digest and requires a fresh
+private scope binding and acceptance. Existing release flags, HSM verifier
+and stop are unchanged. No actual client identities or runtime evidence
+are stored in this public repository.
