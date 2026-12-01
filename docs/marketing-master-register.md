@@ -240,3 +240,53 @@ identity, owner authority, pinned trusted key, live baseline, quotas and cost,
 provider validation, one-time reservation, exact write, reconciliation and
 readback. The existing GA4 security pilot and its separate candidate remain
 unchanged.
+
+
+## Retail and visual campaign candidates
+
+Additional offline request builders:
+- `marketing_engine/ads_retail_candidate.py`: standard Shopping with
+  manual CPC and a product ad; feed-only retail Performance Max with
+  an asset group and included listing group. One declared linked merchant,
+  one explicitly selected feed label, and acknowledged whole eligible-feed
+  scope. No custom PMax assets or local inventory.
+- `marketing_engine/ads_visual_candidate.py`: one responsive Display ad
+  with explicit placement targeting and manual CPC; one Demand Gen static
+  multi-asset image ad limited to the Discover channel with an existing
+  declared eligible Audience. No new image uploads, budget creation or
+  general video, app or non-retail PMax implementation.
+
+All four candidates require a declared TEST account, an existing dedicated
+daily budget, an exact client/customer mapping and nonpolitical declaration.
+Campaigns, groups and ads are paused; eligible criteria may be enabled within
+the paused hierarchy. Creative and audience metadata, merchant linking,
+inventory, placements, account rights and conversion measurement are
+owner-declared and unverified. For Demand Gen, the local comparison against
+the declared currency floor is not proof of Google's actual current minimum.
+Obtain the real v26 currency_constant.demand_gen_info.minimum_budget_per_day_micros
+value and verify budget/goal compatibility before any future provider validation.
+A synthetic fixture value is not a real currency minimum.
+
+References checked during design:
+- [Demand Gen campaign creation](https://developers.google.com/google-ads/api/docs/demand-gen/create-campaign)
+- [v26 Demand Gen creative](https://developers.google.com/google-ads/api/reference/rpc/v26/DemandGenMultiAssetAdInfo)
+- [v26 responsive Display creative](https://developers.google.com/google-ads/api/reference/rpc/v26/ResponsiveDisplayAdInfo)
+- [Audience configuration](https://developers.google.com/google-ads/api/docs/remarketing/audiences)
+- [Targeting and observation settings](https://developers.google.com/google-ads/api/docs/targeting/targeting-settings)
+- [Budget restrictions](https://developers.google.com/google-ads/api/docs/campaigns/budgets/restrictions-errors)
+
+Run the synthetic tests:
+```sh
+python -m unittest discover -s tests -p test_ads_retail_candidate.py -v
+python -m unittest discover -s tests -p test_ads_visual_candidate.py -v
+```
+
+All bodies remain validateOnly=true with partialFailure=false; the new
+operations are not in the live or validation transport allowlists. The
+existing Search approval bridge must not be used to approve these different
+payloads. Before introducing a signed-intent bridge, verify individual
+channel-specific API support and dependencies, exact budget and targeting,
+creative rights and readiness, real test-account identity, provider validation,
+approval, replay protection and readback. The matrix remains a candidate
+inventory, not an accepted production capability list. No Google account
+change or paid service activation is authorized by this implementation.
