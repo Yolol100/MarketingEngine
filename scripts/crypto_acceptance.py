@@ -16,6 +16,13 @@ REQUIRED = {
     'test_approval_bridge.ApprovalContextTests.test_missing_crypto_fails_closed',
     'test_approval_bridge.ApprovalContextTests.test_payload_binds_exact_request_and_utf8_digest',
     'test_approval_bridge.ApprovalContextTests.test_baseline_scope_budgets_and_types',
+    'test_ads_search_approval.SearchApprovalContextTests.test_exact_payload_for_three_supported_actions',
+    'test_ads_search_approval.SearchApprovalContextTests.test_unsupported_actions_and_contract_budget_limit_block',
+    'test_ads_search_approval.SearchApprovalContextTests.test_missing_crypto_fails_closed',
+    'test_ads_search_approval.SearchApprovalSignatureTests.test_signature_all_supported_actions',
+    'test_ads_search_approval.SearchApprovalSignatureTests.test_tamper_cross_action_and_expiry',
+    'test_ads_search_approval.SearchApprovalSignatureTests.test_legacy_payload_not_interchangeable',
+    'test_ads_search_approval.SearchApprovalSignatureTests.test_signature_before_reservation_and_cross_action_replay',
     'test_ga4_release_guard.ReleaseSignatureTests.test_signed_client_project_scope_and_expiry',
     'test_ga4_release_guard.ReleaseSignatureTests.test_wrong_reviewer_key',
     'test_ga4_release_guard.ReleaseSignatureTests.test_cryptographic_google_identity_and_negative_claims',
@@ -85,6 +92,7 @@ def main():
         check_versions()
         suite = unittest.TestSuite([
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_approval_bridge.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ads_search_approval.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_release_guard.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_execution.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_acceptance.py'),
