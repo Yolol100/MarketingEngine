@@ -90,6 +90,24 @@ def _verify(cfg, client, params, baseline, approval, *, trusted_public_keys,
     if approval['schema_version'] != '1.0':
         raise Blocked('APPROVAL_UNSUPPORTED_SCHEMA')
     p = payload(cfg, client, params, baseline)
+    return _verify_bound_payload(p, approval, trusted_public_keys=trusted_public_keys,
+                                 authenticated_actor_id=authenticated_actor_id,
+                                 expected_approver_role=expected_approver_role, now=now)
+
+
+def _verify_bound_payload(p, approval, *, trusted_public_keys,
+                          authenticated_actor_id, expected_approver_role, now):
+    """Internal signature primitive; callers must reconstruct a validated payload.
+
+    This is not a public approval or execution interface. No caller receives
+    authority to send requests from a successful signature check.
+    """
+    f.exact(approval, ENVELOPE)
+    if approval['schema_version'] != '1.0':
+        raise Blocked('APPROVAL_UNSUPPORTED_SCHEMA')
+    if p.get('operation_environment') != 'TEST' or p.get('action_type') not in (
+            'CREATE_PAUSED', 'ACTIVATE', 'PAUSE'):
+        raise Blocked('APPROVAL_TEST_ACTION_UNSUPPORTED')
     for key in FIELDS:
         if type(approval[key]) is not type(p[key]) or approval[key] != p[key]:
             raise Blocked('APPROVAL_CONTEXT_MISMATCH')
