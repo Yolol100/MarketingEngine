@@ -1,12 +1,13 @@
 """Shared synthetic approval entry point for the supported campaign builders.
 
 The external approval v1.0 envelope remains authoritative. Only exact
-CREATE_PAUSED proposals reconstructed from the fixed builders are supported.
-Search keeps its existing payload and lifecycle contract. No signer, Google
+CREATE_PAUSED proposals and bounded parent PAUSE/ACTIVATE intents are
+supported. Search keeps its existing payload and lifecycle contract. No signer, Google
 credentials, provider transport, production approval or automatic retry.
 """
 from . import (
     ads_app_pmax_candidate as app_pmax,
+    ads_campaign_lifecycle as lifecycle,
     ads_retail_candidate as retail,
     ads_search_approval as search_approval,
     ads_visual_candidate as visual,
@@ -93,6 +94,9 @@ def payload(cfg, client, params, baseline, *, merchant=None):
     if "action" in params:
         if merchant is not None:
             raise Blocked("CAMPAIGN_APPROVAL_UNEXPECTED_MERCHANT")
+        action = params['action']
+        if type(action) is str and action in lifecycle.ACTIONS:
+            return lifecycle.payload(cfg, client, params, baseline)
         return search_approval.payload(cfg, client, params, baseline)
     kind = params.get("campaign_type")
     if type(kind) is not str or kind not in NEW_TYPES:
