@@ -26,7 +26,7 @@ BASE = {"schema_version": 1, "environment": "TEST", "customer_id": CUSTOMER,
                    "aligned_bidding_strategy_id": None},
         "campaign": None}
 PARAMS = {"action": "CREATE_PAUSED_SEARCH", "name": "Synthetic campaign",
-          "nonpolitical": True, "geo_ids": ["2528"], "language_ids": ["1010"],
+          "nonpolitical": True, "geo_ids": ["2528"], "language_ids": [],
           "negative_keywords": [{"text": "free", "match_type": "EXACT"}],
           "ad_groups": [{"name": "Example group", "cpc_bid_micros": 100000,
                          "keywords": [{"text": "example service", "match_type": "PHRASE"}],
@@ -54,7 +54,7 @@ class SearchCandidateTests(unittest.TestCase):
         self.assertIs(plan.body["partialFailure"], False)
         self.assertEqual(counts, {"campaigns": 1, "ad_groups": 1, "positive_keywords": 1,
                                   "responsive_search_ads": 1, "geo_targets": 1,
-                                  "languages": 1, "negative_keywords": 1, "operations": 7})
+                                  "languages": 0, "negative_keywords": 1, "operations": 6})
         ops = plan.body["mutateOperations"]
         rows = [(next(iter(op)), next(iter(op.values()))["create"]) for op in ops]
         campaign = rows[0][1]
@@ -72,6 +72,7 @@ class SearchCandidateTests(unittest.TestCase):
         self.assertEqual(rows[2][1]["adGroup"], rows[1][1]["resourceName"])
         self.assertEqual(rows[3][1]["adGroup"], rows[1][1]["resourceName"])
         self.assertTrue(rows[-1][1]["negative"])
+        self.assertFalse(any("language" in body for _, body in rows))
         self.assertNotIn("campaignBudgetOperation", [kind for kind, _ in rows])
 
     def test_lifecycle_candidates_and_state_guards(self):
@@ -125,6 +126,7 @@ class SearchCandidateTests(unittest.TestCase):
             lambda p: p.update(geo_ids=[]),
             lambda p: p.update(geo_ids=["2528", "2528"]),
             lambda p: p.update(language_ids=["../1010"]),
+            lambda p: p.update(language_ids=["1010"]),
             lambda p: p.update(ad_groups=[]),
             lambda p: p.update(name="bad\u202ename"),
             lambda p: p["ad_groups"][0].update(cpc_bid_micros=True),
