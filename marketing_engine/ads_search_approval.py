@@ -16,6 +16,10 @@ def payload(cfg, client, params, baseline):
     action = ACTIONS.get(params["action"])
     if action is None:
         raise Blocked("SEARCH_APPROVAL_ACTION_NOT_IN_V1_CONTRACT")
+    # The authoritative approval envelope caps both budget limits at 10^15
+    # micros; a broader planning limit must never widen signed acceptance.
+    if baseline["max_monthly_budget_micros"] > 10**15:
+        raise Blocked("SEARCH_APPROVAL_BUDGET_SCHEMA_LIMIT")
     # All metadata is reconstructed from the same validated baseline used to
     # build the request. An independently authenticated baseline is still
     # necessary before any actual provider mutation.
