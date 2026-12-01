@@ -86,7 +86,9 @@ def build(cfg, client, params, baseline, merchant):
     else:
         campaign.update(advertisingChannelType="PERFORMANCE_MAX",
                         maximizeConversionValue={}, brandGuidelinesEnabled=True,
-                        urlExpansionOptOut=True)
+                        assetAutomationSettings=[{
+                            "assetAutomationType": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
+                            "assetAutomationStatus": "OPTED_OUT"}])
         group = f"customers/{customer}/assetGroups/-2"
         # Retail-only exception: no custom assets; Google can derive assets
         # from the merchant feed. Never treat this as a general PMax builder.
