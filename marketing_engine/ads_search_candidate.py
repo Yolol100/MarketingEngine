@@ -91,7 +91,7 @@ def same_origin_url(value, mapping):
     return value
 
 
-def baseline_check(cfg, client, baseline, action):
+def baseline_check(cfg, client, baseline, action, *, allowed_channels=("SEARCH",)):
     f.exact(baseline, BASELINE_FIELDS)
     need(type(baseline["schema_version"]) is int and baseline["schema_version"] == 1
          and baseline["environment"] == "TEST" and cfg.get("live_reads_enabled") is False,
@@ -124,7 +124,7 @@ def baseline_check(cfg, client, baseline, action):
         campaign = f.exact(baseline["campaign"], CAMPAIGN_FIELDS)
         resource_id(campaign["resource_name"], customer, "campaigns")
         local_text(campaign["name"], 128)
-        need(campaign["channel"] == "SEARCH" and campaign["nonpolitical"] is True
+        need(campaign["channel"] in allowed_channels and campaign["nonpolitical"] is True
              and campaign["budget_resource"] == budget["resource_name"]
              and campaign["status"] in ("PAUSED", "ENABLED"),
              "SEARCH_CANDIDATE_CAMPAIGN_MISMATCH")
@@ -269,7 +269,7 @@ def review(cfg, client, params, baseline):
         "RENAME_PAUSED": "RENAME_MAY_SYNC_NONSHARED_BUDGET_NAME",
         "PAUSE": "PAUSE_PROPAGATION_AND_BUDGET_STATUS_UNVERIFIED",
         "ENABLE_REVIEW": "POTENTIAL_SERVING_AND_SPEND_SEPARATE_PUBLICATION_APPROVAL",
-        "REMOVE_PAUSED_REVIEW": "POTENTIALLY_IRREVERSIBLE_REMOVAL_AND_DEPENDENCIES",
+        "REMOVE_PAUSED_REVIEW": "IRREVERSIBLE_REMOVAL_INCLUDING_NONSHARED_BUDGET",
     }
     receipt = {"schema_version": 1, "action": action, "config_sha256": sha(cfg),
                "baseline_sha256": sha(baseline), "validate_only_plan_sha256": plan.digest}
