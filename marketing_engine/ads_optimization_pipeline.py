@@ -256,9 +256,15 @@ def run_daily(cfg, client, bundle_path, directory):
     """One UTC day, create-only; designed for a separately installed scheduler."""
     root, identity = directory_path(directory)
     started = utc_now()
-    slot = started.date()
     _, raw = _read_bound(bundle_path, allowed_suffixes=(".json",))
+    return _record_daily(cfg, client, raw, root, identity, started)
+
+
+def _record_daily(cfg, client, raw, root, identity, started, *, before_publish=lambda: None):
+    """Reuse the exclusive daily receipt path for an already assembled offline bundle."""
+    slot = started.date()
     overview = evaluate_bundle(cfg, client, raw, now=started)
+    before_publish()
     ended = utc_now()
     search.need(started <= ended and ended.date() == slot
                 and directory_path(directory) == (root, identity), "PIPELINE_CONTEXT_CHANGED")
