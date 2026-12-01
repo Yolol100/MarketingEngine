@@ -76,6 +76,30 @@ def assemble_inbox(cfg, client, inbox, slot):
     return combined, digest(manifest_raw)
 
 
+def collection_plan(cfg, client, current_period, previous_period):
+    """Expose the four exact existing report plans, without a transport or IDs."""
+    from .report_plans import report_plan
+    from datetime import date
+    require(cfg.get("live_reads_enabled") is False, "DAILY_OFFLINE_ONLY")
+    f.target(cfg, client, "ads_customer_id")
+    a = pipe.period(current_period)
+    b = pipe.period(previous_period)
+    aa, ab, ba, bb = map(date.fromisoformat, (*a, *b))
+    require((aa - bb).days == 1 and (ab - aa).days == (bb - ba).days,
+            "DAILY_PERIOD_ALIGNMENT")
+    rows = []
+    for name, operation in pipe.SOURCES.items():
+        dates = a if name == "current" else b if name == "previous" else (None, None)
+        plan = report_plan(cfg, client, operation, *dates)
+        rows.append({"filename": name + ".json", "operation": operation,
+                     "start": dates[0], "end": dates[1], "plan_sha256": plan.digest})
+    return {"status": "FIXED_COLLECTION_PLAN_ONLY", "reports": rows,
+            "config_sha256": sha(cfg), "capture_origin": "OWNER_SUPPLIED_REQUIRED",
+            "provider_access": "NOT_RUN", "scheduler": "NOT_VERIFIED",
+            "alert_delivery": "NOT_RUN", "live_read_allowed": False,
+            "live_write_allowed": False, "production_release": "BLOCKED"}
+
+
 def contexts(inbox, reviews, outbox):
     roots = [pipe.directory_path(p) for p in (inbox, reviews, outbox)]
     for i, (a, ai) in enumerate(roots):
@@ -154,13 +178,27 @@ def observe(config, client, inbox, reviews, outbox):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("run", "observe"))
-    for name in ("config", "client", "inbox", "reviews", "outbox"):
-        parser.add_argument("--" + name, required=True)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    for mode in ("run", "observe", "plan"):
+        command = modes.add_parser(mode)
+        for name in ("config", "client"):
+            command.add_argument("--" + name, required=True)
+        if mode == "plan":
+            for name in ("current-start", "current-end", "previous-start", "previous-end"):
+                command.add_argument("--" + name, required=True)
+        else:
+            for name in ("inbox", "reviews", "outbox"):
+                command.add_argument("--" + name, required=True)
     args = parser.parse_args(argv)
     try:
-        result = (run if args.mode == "run" else observe)(
-            args.config, args.client, args.inbox, args.reviews, args.outbox)
+        if args.mode == "plan":
+            _, cfg = config_snapshot(args.config)
+            result = collection_plan(cfg, args.client,
+                {"start": args.current_start, "end": args.current_end},
+                {"start": args.previous_start, "end": args.previous_end})
+        else:
+            result = (run if args.mode == "run" else observe)(
+                args.config, args.client, args.inbox, args.reviews, args.outbox)
     except EXPECTED_ERRORS:
         print(json.dumps(pipe.public_status("BLOCKED_DAILY_OFFLINE_JOB"), sort_keys=True))
         return 2
