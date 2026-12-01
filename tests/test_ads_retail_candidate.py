@@ -64,7 +64,10 @@ class RetailCandidateTests(unittest.TestCase):
         self.assertEqual(campaign["status"], "PAUSED")
         self.assertEqual(campaign["maximizeConversionValue"], {})
         self.assertTrue(campaign["brandGuidelinesEnabled"])
-        self.assertTrue(campaign["urlExpansionOptOut"])
+        self.assertNotIn("urlExpansionOptOut", campaign)
+        self.assertEqual(campaign["assetAutomationSettings"], [{
+            "assetAutomationType": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION",
+            "assetAutomationStatus": "OPTED_OUT"}])
         self.assertNotIn("campaignPriority", campaign["shoppingSetting"])
         group = ops[3]["assetGroupOperation"]["create"]
         self.assertEqual(group["status"], "PAUSED")
