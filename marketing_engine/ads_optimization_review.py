@@ -81,6 +81,9 @@ def validate_period(row):
     length = (end - start).days + 1
     search.need(1 <= length <= 31, "OPTIMIZATION_PERIOD_LENGTH")
     for key in PERIOD_FIELDS[2:]:
+        # Missing conversion value is not zero. Other metrics are required.
+        if key == "conversion_value_micros" and row[key] is None:
+            continue
         f.integer(row[key], MAX)
     return start, end, length
 
@@ -110,6 +113,10 @@ def validate(cfg, client, report, policy):
     life.evidence(report["scope_sha256"])
     validate_policy(policy)
     validate_quality(report["quality"])
+    if report["quality"]["value_measurement_reviewed"]:
+        search.need(all(report[key]["conversion_value_micros"] is not None
+                        for key in ("current", "previous")),
+                    "OPTIMIZATION_CONVERSION_VALUE_MISSING")
     now, snap = day(report["as_of_date"]), day(report["snapshot_date"])
     start, end, days = validate_period(report["current"])
     prev_start, prev_end, prev_days = validate_period(report["previous"])
