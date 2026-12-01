@@ -29,6 +29,13 @@ REQUIRED = {
     'test_ga4_signer_probe.ProbeTests.test_nonce_and_domain',
     'test_ga4_signer_probe.ProbeTests.test_challenge_cli',
     'test_ga4_signer_probe.ProbeTests.test_signature_and_rejections',
+    'test_windows_hello_probe.HelloChallengeTests.test_canonical_domain_and_fresh_nonce',
+    'test_windows_hello_probe.HelloChallengeTests.test_invalid_challenge_fields',
+    'test_windows_hello_probe.HelloSignatureTests.test_exact_signature_is_not_release',
+    'test_windows_hello_probe.HelloSignatureTests.test_challenge_drift_and_time_rejection',
+    'test_windows_hello_probe.HelloSignatureTests.test_wrong_key_pin_and_signature',
+    'test_windows_hello_probe.HelloSignatureTests.test_other_algorithms_and_signature_encodings_rejected',
+    'test_windows_hello_probe.HelloSignatureTests.test_missing_crypto_fails_closed',
     'test_ga4_owner_execution.OwnerExecutionCryptoTests.test_wrong_scope_signature_nonce_or_subject_never_reports',
     'test_ga4_owner_pilot.OwnerPilotTests.test_registry_scope_status_separate_or_exact',
     'test_ga4_owner_pilot.OwnerPilotTests.test_registry_scope_status_rejects_conflicts',
@@ -94,6 +101,7 @@ def main():
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_execution.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_acceptance.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_signer_probe.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_windows_hello_probe.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_pilot.py'),
         ])
         count = run_suite(suite)
