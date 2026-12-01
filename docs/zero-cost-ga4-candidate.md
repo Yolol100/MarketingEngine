@@ -73,3 +73,33 @@ This candidate is not a full provider cost audit.
 - https://developers.google.com/identity/protocols/oauth2/native-app
 - https://cloud.google.com/kms/pricing
 - https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/tpm-key-attestation
+
+
+## Windows read-only provider discovery
+
+Run from the reviewed candidate checkout:
+
+    python -m scripts.windows_signer_capabilities
+    python -m unittest discover -s tests -p test_windows_signer_capabilities.py -v
+
+The probe opens only the Microsoft Platform Crypto Provider, reads its
+implementation flags, queries ECDSA_P256 and RSA availability, and releases the
+provider handle. It does not create, open, export or use keys. The native
+capability query uses flags=0 because some implementations reject the silent
+flag even for this query. Failed or conflicting hardware/provider observations
+are reported as unavailable. Provider-reported capability is not an
+authenticated attestation, proof of a TPM-protected key, or independent owner
+control. The existing signer, trust, release and stop conditions remain intact.
+The six synthetic tests verify the discovery/reporting boundaries; actual
+hardware observations belong only in the private runtime evidence record.
+
+Official references:
+- https://learn.microsoft.com/en-us/windows/win32/api/ncrypt/nf-ncrypt-ncryptisalgsupported
+- https://learn.microsoft.com/en-us/windows/win32/seccng/key-storage-property-identifiers
+- https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/tpm-key-attestation
+
+A next-stage test must use an explicitly authorized independently controlled
+signing environment, verify a non-exportable P-256 key and trusted attestation,
+and test owner authorization and challenge interoperability. Do not change
+the owner acceptance verifier or provision a persistent key on the runtime
+profile merely because this discovery succeeds.
