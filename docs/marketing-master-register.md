@@ -147,7 +147,8 @@ the existing GA4 owner pilot and independent authorization remain required.
 
 `marketing_engine/ads_search_candidate.py` implements bounded, test-declared
 offline request construction and redacted review receipts. It is not registered
-with a provider transport or the existing signed CREATE_PAUSED approval bridge.
+with a provider transport. The synthetic signed-intent bridge below covers
+three actions under the existing approval contract.
 
 Actions:
 - CREATE_PAUSED_SEARCH: one paused Search campaign, existing dedicated daily
@@ -200,3 +201,42 @@ master.ads.activation and related lifecycle/targeting requirements. The
 master matrix intentionally does not promote any method to individually verified
 or released. Other campaign types, child-resource lifecycle changes, full
 approval integration and actual test-account validation remain open.
+
+## Search approval and replay candidate
+
+`marketing_engine/ads_search_approval.py` reconstructs a private canonical
+intent for the complete paused Search bundle and campaign-status proposals.
+The existing Ed25519 verification primitive is reused without a new signing
+service, key provisioning or production approval. The exact request, config,
+baseline, action, customer, target, amount, currency, limits, and TEST
+environment are bound to the external v1.0 envelope; the old single-campaign
+payload and new bundle payload cannot be interchanged.
+
+Supported envelope actions: CREATE_PAUSED_SEARCH -> CREATE_PAUSED,
+PAUSE -> PAUSE, ENABLE_REVIEW -> ACTIVATE. The latter is only an
+activation intent; child readiness and separate provider/release acceptance
+are still required. RENAME_PAUSED and REMOVE_PAUSED_REVIEW are deliberately
+rejected because the authoritative v1.0 schema lacks corresponding actions.
+Do not widen the schema or reuse an unrelated action type to bypass this.
+The stricter signed-envelope budget maximum is enforced.
+
+The fixture integration checks signature, actor/role, issuer, expiry, exact
+payload and atomic one-time approval/nonce reservation using the existing
+private replay database component. Fixture trust inputs and TEST account
+identity are not authenticated. There is no live approval issuance,
+validation request, mutation executor, real identity readback or replay
+recovery authorization. Provider transports and the existing stop remain
+unchanged. This is a test-only component, not operational approval.
+
+```sh
+python -m unittest discover -s tests -p test_ads_search_approval.py -v
+python -m scripts.crypto_acceptance
+```
+
+All seven Search approval tests are required in the pinned cryptographic
+acceptance suite; skipped crypto cases fail that suite. Production remains
+blocked. A future runtime must independently verify the actual account,
+identity, owner authority, pinned trusted key, live baseline, quotas and cost,
+provider validation, one-time reservation, exact write, reconciliation and
+readback. The existing GA4 security pilot and its separate candidate remain
+unchanged.
