@@ -160,8 +160,8 @@ Actions:
 - ENABLE_REVIEW: a paused campaign status proposal only, not publication.
   The child resources created by the bundle remain paused; enabling the parent
   is not a complete launch workflow.
-- REMOVE_PAUSED_REVIEW: a paused campaign removal proposal only; no automatic
-  undo or removal of a budget.
+- REMOVE_PAUSED_REVIEW: a paused campaign removal proposal only; Google also
+  removes its non-shared budget. There is no automatic undo.
 
 The exact client/customer/manager mapping, declared TEST environment, dedicated
 budget baseline, integer micros, daily/monthly planning limits, nonpolitical
@@ -391,3 +391,63 @@ still lack v1.0 approval actions; Video creation and unsupported campaign
 subtypes are not covered. Google Ads bulk mutations are documented at
 https://developers.google.com/google-ads/api/docs/mutating/bulk-mutate .
 The master method matrix is not promoted by this change.
+
+
+## Parent campaign lifecycle candidate
+
+`marketing_engine/ads_campaign_lifecycle.py` reuses the bounded existing
+campaign baseline and lifecycle builder for Search, standard Shopping, retail
+PMax, standard PMax, Display, Discover-image Demand Gen and App install.
+It targets one existing parent campaign, with an owner-declared TEST baseline,
+one dedicated daily budget, no active experiment or declared dependent
+campaigns, exact client/account/manager and campaign-channel matching, and a
+declared snapshot fingerprint. The variant and dependency observation is
+owner-declared, not an independently verified subtype or account inventory.
+
+Four separate proposal actions:
+- CAMPAIGN_PAUSE: ENABLED -> PAUSED; status-only update mask.
+- CAMPAIGN_RESUME_REVIEW: PAUSED -> ENABLED; requires declared eligible
+  creatives, at least one enabled child group, policy, conversion, destination,
+  targeting, budget/schedule review, and QA manifest fingerprint. No child
+  resources are automatically activated. Serving and spend may start.
+- CAMPAIGN_RENAME_REVIEW: paused only; name-only update mask; explicitly
+  acknowledge that the dedicated budget name can change with the campaign.
+- CAMPAIGN_REMOVE_REVIEW: paused only; one remove operation, explicitly
+  acknowledge non-shared budget removal, irreversibility, dependency review
+  and a backup manifest fingerprint. A backup does not restore the same
+  resource identity, historical state or budget.
+
+Existing shared/dedicated budget rules remain conservative; no budget amount,
+bid, goal, targeting, child resource or experiment mutation is added.
+All provider request candidates have validateOnly=true, partialFailure=false.
+No new operation is registered with any transport. There is no emergency
+pause guarantee, actual provider validation or mutation dispatch.
+
+The shared approval entry point dispatches the new actions explicitly.
+PAUSE and ACTIVATE reuse the existing external v1.0 contract, binding the
+exact request, action, variant, baseline, declarations, config and budget.
+Rename/remove remain review-only, because the authoritative approval schema
+lacks these action types. The legacy Search payload format remains unchanged;
+its removal risk disclosure is corrected. All seven lifecycle test methods
+are mandatory in the pinned cryptographic suite. Synthetic fixture
+signatures and replay reservations are not operational approval.
+
+Official sources reviewed for this implementation:
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignOperation
+- https://developers.google.com/google-ads/api/reference/rpc/v26/MutateCampaignsRequest
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignStatusEnum.CampaignStatus
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignExperimentTypeEnum.CampaignExperimentType
+- https://developers.google.com/google-ads/api/docs/campaigns/budgets/remove-budgets
+- https://developers.google.com/google-ads/api/fields/v26/campaign_budget
+- https://developers.google.com/google-ads/api/docs/app-campaigns/overview
+
+```sh
+python -m marketing_engine.ads_campaign_lifecycle --config PRIVATE_CONFIG --client CLIENT --parameters PRIVATE_PARAMS --baseline PRIVATE_BASELINE
+python -m unittest discover -s tests -p test_ads_campaign_lifecycle.py -v
+python -m scripts.crypto_acceptance
+```
+
+Real account identity, provider state, actual cost and quota, current child
+resource eligibility, complete dependencies, authenticated pre-state and
+owner approval, replay isolation, validation, actual execution and readback
+are still required. The master matrix and release flags are not promoted.
