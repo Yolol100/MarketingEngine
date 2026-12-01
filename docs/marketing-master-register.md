@@ -347,3 +347,47 @@ execution, monitoring or readback. Both candidate actions remain excluded from
 all provider transport allowlists. Do not equate offline fixture results with
 API schema or provider compatibility. The master register and runtime stop
 remain unchanged.
+
+
+## Shared campaign creation approval candidate
+
+`marketing_engine/ads_campaign_approval.py` is the fixed-dispatch, offline
+approval entry point for the seven supported campaign-builder variants:
+Search, standard Shopping, feed-only retail PMax, standard Display,
+Discover-image Demand Gen, App install (Android/iOS), and standard PMax.
+Search keeps its existing exact signed payload and supported lifecycle
+actions; the six new builder variants support CREATE_PAUSED intents only.
+
+The existing Ed25519 v1.0 envelope and replay database are reused. No new
+signer, key or provider credential is provisioned. The new payload domain
+binds the exact client, account, budget, TEST environment, configuration,
+baseline, declared parameters (including non-transmitted asset metadata),
+merchant declaration when applicable, and hypothetical mutation request.
+Validation-only and partial-failure flags, a single paused campaign, an
+existing dedicated budget, fixed create-operation families and paused
+parent groups are checked again before constructing the signed candidate.
+App install ads are enabled only inside the paused campaign/group hierarchy.
+The builder is never chosen from an arbitrary module, callback, request
+body, URL or method supplied by a caller.
+
+The signature and one-time reservation tests cover each builder, both app
+stores, changed declarations, cross-type/cross-account substitution,
+unsupported types, budget limits, invalid signatures, expired or untrusted
+approval and replay across the old Search and new shared approval routes.
+All seven test methods are mandatory in the pinned cryptographic suite.
+
+```sh
+python -m unittest discover -s tests -p test_ads_campaign_approval.py -v
+python -m scripts.crypto_acceptance
+```
+
+Synthetic trust inputs, declarations and baseline are not authenticated;
+actual account/role/eligibility, exact Google validation, budget authority,
+independent owner approval issuance, isolated runtime, real replay
+reservation, actual write and reconciliation remain release requirements.
+The private hypothetical mutation is never sent by this module. There is
+no general campaign-activation or removal authority. Rename and removal
+still lack v1.0 approval actions; Video creation and unsupported campaign
+subtypes are not covered. Google Ads bulk mutations are documented at
+https://developers.google.com/google-ads/api/docs/mutating/bulk-mutate .
+The master method matrix is not promoted by this change.
