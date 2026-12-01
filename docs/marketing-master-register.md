@@ -254,7 +254,7 @@ Additional offline request builders:
   with explicit placement targeting and manual CPC; one Demand Gen static
   multi-asset image ad limited to the Discover channel with an existing
   declared eligible Audience. No new image uploads, budget creation or
-  general video, app or non-retail PMax implementation.
+  general video implementation. App and non-retail PMax use the separate candidate below.
 
 All four candidates require a declared TEST account, an existing dedicated
 daily budget, an exact client/customer mapping and nonpolitical declaration.
@@ -290,3 +290,60 @@ creative rights and readiness, real test-account identity, provider validation,
 approval, replay protection and readback. The matrix remains a candidate
 inventory, not an accepted production capability list. No Google account
 change or paid service activation is authorized by this implementation.
+
+## App install and standard non-retail Performance Max candidates
+
+`marketing_engine/ads_app_pmax_candidate.py` adds two bounded TEST-only
+builders, using the existing account/budget and text/image checks:
+
+- APP_INSTALL: Android Google Play package or numeric Apple App Store ID,
+  an owner-declared published app and matching same-customer DOWNLOAD
+  conversion action, target CPI using targetCpa, explicit location/language
+  criteria, one ad group and one App ad with inline text assets. The campaign
+  and ad group are paused; the App ad is enabled because App ads cannot
+  subsequently be paused or removed individually. Pause the parent group.
+  No engagement, pre-registration, in-app action/value bidding, user-list
+  targeting, image/video uploads or unsupported subtype is accepted.
+- STANDARD_PMAX: non-retail lead or purchase goal, a declared existing
+  account-default primary goal set, maximizeConversions, explicit geographic
+  and language targeting, one paused asset group and one approved same-origin
+  final URL. Create text assets with unique temporary IDs, link BUSINESS_NAME
+  and LOGO at campaign level, and link minimum HEADLINE, LONG_HEADLINE,
+  DESCRIPTION, MARKETING_IMAGE and SQUARE_MARKETING_IMAGE assets at group
+  level in the same atomic bulk request. Require at least one short
+  description and existing approved image declarations. No shopping feed,
+  product listing groups, conversion-goal mutations, asset uploads or new
+  budget. The declared goal set does not set or prove actual campaign goals.
+
+PMax URL expansion compatibility: v22 removed `url_expansion_opt_out`.
+Retail and standard builders now use
+`FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION: OPTED_OUT` instead. The standard
+builder also requests opting out of other documented campaign asset
+automations. This is not proof that all automated asset creation is disabled;
+Google may generate additional video/other assets. Actual settings and
+creative behavior require native readback. App creatives may also use store
+assets. Explicit owner declarations acknowledge these limitations.
+
+Primary design references:
+- https://developers.google.com/google-ads/api/docs/app-campaigns/create-campaign
+- https://developers.google.com/google-ads/api/docs/app-campaigns/create-ad-group
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AppAdInfo
+- https://developers.google.com/google-ads/api/performance-max/standard
+- https://developers.google.com/google-ads/api/performance-max/asset-requirements
+- https://developers.google.com/google-ads/api/performance-max/structure-requests
+- https://developers.google.com/google-ads/api/performance-max/create-campaign
+- https://developers.google.com/google-ads/api/performance-max/optimizations
+- https://developers.google.com/google-ads/api/docs/assets/asset-automation-settings
+- https://developers.google.com/google-ads/api/diff-tool/v22/versus-v21/diffs/resources/campaign
+
+```sh
+python -m marketing_engine.ads_app_pmax_candidate --config PRIVATE_CONFIG --client CLIENT --parameters PRIVATE_PARAMS --baseline PRIVATE_BASELINE
+python -m unittest discover -s tests -p test_ads_app_pmax_candidate.py -v
+```
+
+This remains offline request construction. No provider validation, authenticated
+account/goal/asset proof, signed owner approval for these new payloads, actual
+execution, monitoring or readback. Both candidate actions remain excluded from
+all provider transport allowlists. Do not equate offline fixture results with
+API schema or provider compatibility. The master register and runtime stop
+remain unchanged.
