@@ -718,3 +718,44 @@ by CI, establishes only offline behavior. A real collection pipeline,
 authenticated account/measurement provenance, deployment of a separately
 authorized scheduler, monitoring delivery, and provider/release acceptance
 remain open.
+
+
+## Daily capture handoff and local notification preparation
+
+The fixed recorded-input route is now connected end to end:
+`report_collect._collect_with_capture` -> `ads_daily_handoff.prepare_inbox` ->
+`ads_daily_job.run` -> `ads_daily_job.observe` ->
+`ads_daily_handoff.prepare_notice`. Existing collector callers still receive
+their original two-value return; no transport allowlist or permission changed.
+
+The handoff replays only the four exact, request-bound recorded reports,
+validates them using the existing collectors/assemblers, retains decimal metric
+precision (Decimal values serialize as exact decimal strings), and publishes
+four capture files followed by the manifest in a new empty private inbox.
+It rejects mismatched/missing/extra pages, changed scope, unsafe local state,
+and overlapping paths. Publication is create-only, not a multi-file atomic
+transaction: if interrupted, retain the incomplete inbox for review and use
+a separately approved fresh empty inbox. Do not delete or overwrite evidence
+to force a successful run.
+
+The notification preparer accepts only the fixed local issue codes and
+current UTC notice with consistent digest and blocked-state declarations.
+It emits static Dutch notification text without account identifiers,
+campaign values, paths, customer details or recipient. It does not create a
+mailbox draft, send a message or authorize delivery. A hash is not proof of
+the notice's origin. Sender identity, exact authorized recipient, delivery
+policy, deduplication, transport and independently observed delivery remain
+separate gates.
+
+```sh
+python -m marketing_engine.ads_daily_handoff prepare --config PRIVATE_CONFIG --client CLIENT --source PRIVATE_RECORDED_BUNDLE --inbox NEW_PRIVATE_EMPTY_INBOX
+python -m marketing_engine.ads_daily_handoff notice --file PRIVATE_NOTICE_JSON
+python -m unittest discover -s tests -p test_ads_daily_handoff.py -v
+```
+
+This candidate integrates recorded inputs only, not live Google collection.
+The installed synthetic 15-minute Windows monitoring pilot is a separate
+workflow pinned to its reviewed commit. Do not update that checkout or
+alter its tasks in place. Deployment of the new daily review schedule,
+actual authorized collection, and off-host notification delivery remain open.
+No provider cost, credential provisioning or production release is authorized.
