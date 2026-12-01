@@ -141,7 +141,11 @@ def bundle(cfg, client, params, baseline, mapping, customer, amount):
     need(params["nonpolitical"] is True, "SEARCH_CANDIDATE_NONPOLITICAL_REQUIRED")
     name = local_text(params["name"], 128)
     geos = constants(params["geo_ids"], 20)
-    languages = constants(params["language_ids"], 10)
+    # Current Search API rejects manual language criteria. Do not silently
+    # ignore an explicitly requested target. The legacy field must be empty.
+    need(type(params["language_ids"]) is list and not params["language_ids"],
+         "SEARCH_CANDIDATE_MANUAL_LANGUAGE_UNSUPPORTED")
+    languages = []
     budget_id = baseline["budget"]["resource_name"].split("/")[-1]
     # Preserve the existing paused Search planner's fixed network/strategy fields.
     base = f.paused_plan(cfg, client, budget_id, name, True)
@@ -193,10 +197,6 @@ def bundle(cfg, client, params, baseline, mapping, customer, amount):
     for geo in geos:
         campaign_criteria.append(create_operation("campaignCriterion", {
             "campaign": parent, "location": {"geoTargetConstant": "geoTargetConstants/" + geo},
-        }))
-    for language in languages:
-        campaign_criteria.append(create_operation("campaignCriterion", {
-            "campaign": parent, "language": {"languageConstant": "languageConstants/" + language},
         }))
     negatives = f.arr(params["negative_keywords"], 25)
     seen_negative, positive_text = set(), {key[0] for key in positive}
