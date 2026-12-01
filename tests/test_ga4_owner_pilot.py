@@ -158,9 +158,11 @@ class OwnerPilotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "STOP_ALL_READS.flag").touch()
-            cfg = {"live_reads_enabled": False}
+            cfg = {"live_reads_enabled": False, "clients": {
+                "example": {"ga4_property_id": "123"}
+            }}
             doc = {"installed": {"client_id": "synthetic"}}
-            policy = {"project_id": "synthetic"}
+            policy = {"project_id": "synthetic", "client": "pilot", "property_id": "456"}
             binding = {"scope_sha256": "a"*64, "config_sha256": sha(cfg),
                        "oauth_document_sha256": sha(doc)}
             with patch.object(p.gate, "audit_profile"), patch.object(p, "load_config", return_value=(root/"clients.json", cfg)), \
@@ -171,6 +173,13 @@ class OwnerPilotTests(unittest.TestCase):
                 snap = p.snapshot(root, COMMIT, evidence)
                 self.assertEqual(snap["scope_sha256"], binding["scope_sha256"])
                 self.assertEqual(snap["technical_release"], "BLOCKED")
+                self.assertEqual(snap["registry_scope_status"], "SEPARATE_PILOT_ONLY")
+                cfg["clients"]["example"]["ga4_property_id"] = "456"
+                binding["config_sha256"] = sha(cfg)
+                with self.assertRaisesRegex(Blocked, "REGISTRY_CROSS_CLIENT"):
+                    p.snapshot(root, COMMIT, evidence)
+                cfg["clients"]["example"]["ga4_property_id"] = "123"
+                binding["config_sha256"] = sha(cfg)
                 for field in ("scope_sha256", "config_sha256", "oauth_document_sha256"):
                     original = binding[field]
                     binding[field] = "0"*64
@@ -182,6 +191,31 @@ class OwnerPilotTests(unittest.TestCase):
                 (root / g.ATTEMPT_NAME).touch()
                 with self.assertRaisesRegex(Blocked, "ALREADY_USED"):
                     p.snapshot(root, COMMIT, evidence)
+
+    def test_registry_scope_status_separate_or_exact(self):
+        policy = {"client": "pilot", "property_id": "456"}
+        cases = [
+            ({"other": {"ga4_property_id": "123"}}, "SEPARATE_PILOT_ONLY"),
+            ({"pilot": {"public_origin": "https://example.com"}}, "REGISTRY_GA4_NOT_CONFIGURED"),
+            ({"pilot": {"ga4_property_id": "456"}}, "REGISTRY_TARGET_MATCHED"),
+        ]
+        for clients, expected in cases:
+            with self.subTest(clients=clients):
+                cfg = {"clients": clients}
+                original = copy.deepcopy(cfg)
+                self.assertEqual(p.registry_scope_status(cfg, policy), expected)
+                self.assertEqual(cfg, original)
+
+    def test_registry_scope_status_rejects_conflicts(self):
+        policy = {"client": "pilot", "property_id": "456"}
+        for clients, error in [
+            ({"other": {"ga4_property_id": "456"}}, "REGISTRY_CROSS_CLIENT"),
+            ({"pilot": {"ga4_property_id": "123"}}, "REGISTRY_TARGET_MISMATCH"),
+            ({"pilot": {"ga4_property_id": "456"}, "other": {"ga4_property_id": "456"}}, "REGISTRY_CROSS_CLIENT"),
+            ({"other": None}, "REGISTRY_INVALID"),
+        ]:
+            with self.subTest(clients=clients), self.assertRaisesRegex(Blocked, error):
+                p.registry_scope_status({"clients": clients}, policy)
 
     def test_exact_crypto_version_encoding(self):
         actual = (0x30500090, "OpenSSL 3.5.9 29 Sep 2026",
