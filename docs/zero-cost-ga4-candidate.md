@@ -128,3 +128,66 @@ authorized registry edit changes the config digest and requires a fresh
 private scope binding and acceptance. Existing release flags, HSM verifier
 and stop are unchanged. No actual client identities or runtime evidence
 are stored in this public repository.
+
+
+## Apple iPhone signer feasibility (2026-12-01)
+
+Status: CANDIDATE_ONLY / NOT_PROVISIONED / LIVE_RELEASE_BLOCKED.
+An iPhone 16 is hardware-capable, not yet an accepted signing device.
+Do not conflate possession of the phone, Face ID, or a successful signature
+with attestation of the exact independently controlled key.
+
+| Option | Evidence and limits | Decision |
+|---|---|---|
+| Native CryptoKit Secure Enclave P-256 with a device-only access-control item and explicit biometric authorization | Can sign a digest directly and produce a DER signature. Ordinary key creation alone does not provide a verified remote attestation of the arbitrary signing key. Free Xcode Personal Team testing requires a Mac and reprovisioning every seven days. | Compatibility experiment only; no assumed production or zero-recurring-maintenance solution. |
+| Apple App Attest | Apple certifies its app-specific Secure Enclave key. Its assertions bind clientDataHash to authenticator data, not the existing raw prehashed ECDSA protocol. App ID, provisioning, actual capability and cost must be checked. App integrity is not evidence of per-operation owner presence. | Separate protocol candidate only; no paid membership and no false HSM claim. |
+| Apple ACME hardware-bound client certificate and open-source step-ca | Apple documents manual installation on iOS of com.apple.security.acme, with HardwareBound=true, Attest=true, ECSECPrimeRandom and 256-bit key. Open-source step-ca documents Apple device-attest-01 validation. A supported payload and CA do not establish that manual enrollment and the intended client-certificate use work on the exact personal phone. | Preferred feasibility investigation under zero additional cost; not a replacement verifier or provisioned service. |
+| Safari/iCloud passkey | WebAuthn user verification is useful for interactive approval; ordinary Apple passkeys may sync and do not establish a specific device-bound attested signing key. WebAuthn assertions have a different signed format. | Not equivalent to the current independent hardware signer requirement. Any revised trust model needs separate explicit design acceptance. |
+
+### Narrow ACME experiment prerequisites
+
+1. Verify the exact phone OS and available independent owner-controlled trust
+   path. Select an already authorized, isolated, zero-additional-cost host
+   for a pinned and reviewed open-source CA release. No external hosting
+   purchase, account registration, software installation, network exposure,
+   firewall/DNS change, MDM enrollment, or personal-device configuration
+   without specific authority and rollback.
+2. First validate only synthetic configurations offline. A future real
+   ACME payload must be narrowly scoped to the intended device and purpose.
+   Apple documents manual install availability, not proof of successful
+   attestation in every enrollment mode. Prefer a short-lived one-time test;
+   no general device management, broad trust certificate or unnecessary
+   serial/UDID logging. Never publish real device identifiers, certificates,
+   tokens, CA keys or private evidence. Restrict the provisioner to the
+   exact authorized device before any issuance; trusting the Apple root
+   by itself admits unrelated genuine devices.
+3. Verify Apple's trusted attestation chain, challenge freshness, exact
+   attested key/CSR match, device binding, and the issuing CA and enrollment
+   policy. A certificate or mTLS session alone is not a signed approval
+   of a specific MarketingEngine payload. Independently verify that the
+   runtime cannot authorize in the owner's place. Define and test a
+   versioned transaction-approval protocol with explicit owner action,
+   exact displayed scope, challenge, expiry, audience, replay protection,
+   and a separately provisioned immutable trust binding. Do not pretend
+   that an mTLS client certificate can sign the current raw digest from
+   JavaScript or that App Attest signs arbitrary CryptoKit keys.
+4. Only after the exact protocol and its trust assumptions have been
+   accepted, adapt the existing six-evidence-document verifier without
+   weakening it, perform negative and real-device tests, verify costs,
+   record fresh evidence, and request separate owner release. No live
+   Google access or modification to the existing HSM acceptance path.
+
+References checked 2026-12-01:
+- https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey
+- https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave
+- https://developer.apple.com/help/account/basics/about-your-developer-account/
+- https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server
+- https://developer.apple.com/documentation/devicemanagement/acmecertificate
+- https://support.apple.com/en-euro/guide/security/sec8a37b4cb2/web
+- https://smallstep.com/docs/step-ca/provisioners/
+- https://support.apple.com/en-us/109016
+- https://www.w3.org/TR/webauthn/
+
+No device has been enrolled, no profile generated or installed, no keys
+created, no CA deployed, no attestation verified, and no live grant issued
+by this feasibility decision.
