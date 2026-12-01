@@ -586,3 +586,100 @@ validateOnly=true and partialFailure=false. The module prints only redacted
 review fingerprints and blocked statuses. No corresponding v1.0 approval
 action is added. Existing release flags and master-register acceptance remain
 unchanged; real provider validation and explicit authority are mandatory.
+
+
+## Targeting, assets, conversion goals and optimization review
+
+Two additional offline modules reuse the existing narrow campaign/child scope
+checks. No credential lookup, Google call, new budget or account-wide goal
+mutation is added.
+
+`marketing_engine/ads_target_asset_goal_candidate.py` includes eleven
+review-only actions:
+
+| Scope | Candidate actions |
+|---|---|
+| Upgraded-targeting Demand Gen | Add/remove group-level location or language criteria; do not remove the last declared positive criterion; no negative language |
+| Retail and standard PMax | Add/remove search-theme signal; no hard keyword targeting; local conservative 25-theme/40-character ceiling |
+| Standard PMax | Link/unlink existing optional portrait image (4:5, at least 480 x 600, bounded file size, at most 20); never remove required assets or underlying asset |
+| Search | Link/unlink existing group-level sitelinks and callouts |
+| Search, Shopping, retail/standard PMax | Review a complete set of existing campaign goals; atomic diff of biddable flags only |
+
+All proposals require a paused TEST parent and, for child edits, a paused
+group, an owner-declared complete inventory, exact target, dedicated budget,
+no active experiment or dependent campaign, and applicable impact/eligibility
+declarations. Do not assume these declarations are authenticated. PMax
+feed-only retail groups are excluded from the optional portrait operation:
+adding custom assets to a feed-only group may require the complete minimum
+creative set. Search themes are guidance signals, not reach restrictions.
+The local theme limits intentionally do not claim the full provider maxima.
+
+Conversion-goal changes use only the existing CampaignConversionGoal
+resources and biddable field masks. The declared conversion customer must
+match the operating customer, and custom goals are excluded. The complete
+declared goal list must retain at least one supported selected category/origin
+pair with an enabled primary action. The selected-goal allowlist is narrower
+than the full Google matrix. The operator must acknowledge that campaign
+goals cease inheriting account defaults and that bidding can change.
+No creation/deletion of generated goals, custom goals, cross-account
+conversion actions, account-level changes or App selective optimization.
+Validate actual primary actions, provider restrictions and the complete
+goal set before a real request; a claimed inventory is not evidence.
+
+`marketing_engine/ads_optimization_review.py` is a deterministic offline
+analysis function. It accepts a separately prepared, owner-declared
+campaign aggregate and explicit policy thresholds, not raw provider
+responses. It compares consecutive equal-duration periods, checks declared
+snapshot age and lag (account-local dates), metric basis (interaction-date
+primary conversions), tracking, goal/attribution comparability and learning.
+Conversion counts use millionths; costs and values use integer micros,
+ROAS and CTR thresholds use basis points. Unsupported negative metrics,
+missing data, invalid dates, invalid thresholds and malformed inputs are
+rejected, not imputed as zero. The review can flag:
+
+- Spend without primary conversions, insufficient sample, CPA above
+  declared target, ROAS below declared target when value is reviewed.
+- Declining primary conversions and Search CTR below a declared threshold.
+- Tracking/data quality uncertainty, recent changes/learning, policy issues
+  and declared budget limitations.
+- Google recommendation types classified for fresh manual review (budget,
+  bids, targeting, assets or other); never apply/dismiss/subscribe.
+
+The output consists of redacted findings and hashes; thresholds must be
+chosen for each business goal. These are heuristic review flags, not
+causal conclusions, statistically validated forecasts or spend limits.
+Actual provider provenance, currency, date freshness, attribution,
+measurement and completeness require external verification. No scheduler,
+GAQL aggregation adapter, authenticated source, approval contract extension
+or live optimization executor is included. The caller must normalize
+metrics to the exact declared schema; report/export ingestion and end-to-end
+acceptance are separate work.
+
+Primary references:
+- https://developers.google.com/google-ads/api/docs/targeting/criteria
+- https://developers.google.com/google-ads/api/reference/rpc/v26/Campaign.DemandGenCampaignSettings
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AssetGroupSignalOperation
+- https://developers.google.com/google-ads/api/reference/rpc/v26/SearchThemeInfo
+- https://developers.google.com/google-ads/api/performance-max/asset-requirements
+- https://developers.google.com/google-ads/api/performance-max/assets
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AdGroupAssetOperation
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AssetGroupAssetOperation
+- https://developers.google.com/google-ads/api/docs/conversions/goals/campaign-goals
+- https://developers.google.com/google-ads/api/docs/conversions/goals/overview
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignConversionGoal
+- https://developers.google.com/google-ads/api/reference/rpc/v26/MutateOperation
+- https://developers.google.com/google-ads/api/docs/conversions/reporting
+- https://developers.google.com/google-ads/api/docs/recommendations
+
+```sh
+python -m marketing_engine.ads_target_asset_goal_candidate --config PRIVATE_CONFIG --client CLIENT --parameters PRIVATE_PARAMS --baseline PRIVATE_BASELINE
+python -m marketing_engine.ads_optimization_review --config PRIVATE_CONFIG --client CLIENT --report PRIVATE_REPORT --policy PRIVATE_POLICY
+python -m unittest discover -s tests -p test_ads_target_asset_goal_candidate.py -v
+python -m unittest discover -s tests -p test_ads_optimization_review.py -v
+```
+
+Sixteen new test methods cover request shapes, scope, goal and asset
+restrictions, exact ratios/thresholds, data-quality blocks, redaction and
+the absence of authorization/network dispatch. The earlier master matrix
+remains a candidate inventory. No provider validation or production
+release is granted; both transport release flags remain false.
