@@ -191,3 +191,82 @@ References checked 2026-12-01:
 No device has been enrolled, no profile generated or installed, no keys
 created, no CA deployed, no attestation verified, and no live grant issued
 by this feasibility decision.
+
+
+## Windows-only signer candidate: separate users and Windows Hello
+
+Status: DESIGN_AND_SYNTHETIC_COMPATIBILITY_ONLY. No production grant.
+
+The existing Cloud HSM P-256 acceptance profile is unchanged. Windows Hello's
+KeyCredential API uses RSA with SHA-256 and PKCS#1 v1.5 signatures; do not
+reinterpret an RSA signature as the existing prehashed P-256 signature.
+The alternate same-PC model has a narrower trust boundary: it can separate
+two Windows user identities under a trusted OS and administrator, but it
+cannot provide equivalent independence against a compromised administrator
+or a compromised OS. Even an unelevated token from an administrator-group
+member is not a genuinely separate standard-user boundary.
+
+Proposed scope: the existing one-report, interactive, read-only GA4 pilot,
+not general Ads administration, background OAuth, publication, CRM upload
+or customer-wide access. Adoption requires explicit approval of this distinct
+threat model and separately verified technical acceptance.
+
+| Requirement | Required evidence before acceptance |
+|---|---|
+| Zero additional cost | Existing Windows installation and hardware; no subscription, CA service, paid API, new hardware or billing change. |
+| Separate runtime identity | Actual standard Windows user, distinct SID from the signing owner, no effective or latent administrator-group membership, no access to owner's credentials, profile or signing app. Verify the full token and local/group membership; an unelevated administrator is insufficient. |
+| Trusted owner identity and app | Owner-controlled signing identity and trusted app deployment. The runtime cannot create, replace or invoke the owner's credential or modify approval display, trusted public key, executable, configuration or release rules. Verify access controls and negative cross-user tests with both real identities. |
+| Hardware evidence | Read-only capability discovery first; then an explicitly authorized new credential, trusted attestation of the exact RSA key and nonexportability, vendor chain validation and fresh proof. Do not accept software fallback or an attestation-success enum alone. |
+| Personal transaction approval | Display the exact client/property, report period, metrics, operation, purpose and expiry in the trusted owner app; require an actual Windows Hello interaction for that exact challenge. Reject canceled, password-fallback, unavailable or cached-only user interaction. A UserConsentVerifier result alone is not a signature or proof of key isolation. |
+| Trusted verifier | Establish a separately controlled public-key pin and versioned signature profile, with canonical transaction binding, fresh challenge, expiry, durable atomic one-time use, negative tests and no cross-profile substitution. Keep all six technical evidence bindings and exact source/runtime verification. |
+| Restricted Google access | Existing desktop OAuth PKCE S256 and verified principal, exact property, analytics.readonly plus existing identity scopes, one report only, no token persistence, no refresh, no retries, no writes. Verify actual provider entitlements and cost separately. |
+| Release and recovery | Preserve stop, exact commit, independent owner decision, protected runtime, readback, replay, crash/recovery and isolated real-device tests. No automatic stop removal, live request, registry change or security-policy relaxation. |
+
+### Tested offline compatibility component
+
+`marketing_engine/windows_hello_probe.py` creates a separate-purpose
+five-minute synthetic challenge with a random nonce and intent digest, and
+verifies a canonical DER RSA public key against a caller-supplied expected
+fingerprint and a PKCS#1 v1.5 SHA-256 signature over the full expected
+challenge message. The probe uses a separate domain; the fingerprint is
+a compatibility input, not a provisioned production trust anchor. It does
+not consume nonces, provision credentials, verify attestation, authenticate
+an owner, or authorize a report. Tests cover exact binding, expiration,
+tampering, wrong pins, wrong algorithms, accidental double hashing, invalid
+inputs and missing cryptography. All seven tests are included in the
+mandatory pinned crypto suite.
+
+    python -m unittest discover -s tests -p test_windows_hello_probe.py -v
+    python -m scripts.crypto_acceptance
+
+Actual native discovery is separate: KeyCredentialManager.IsSupportedAsync
+and UserConsentVerifier.CheckAvailabilityAsync report capability only. A
+read-only account membership check must include administrator-group membership,
+not merely current token elevation. A successful capability observation is
+not proof of key creation, fresh user approval, actual separate account
+isolation or hardware attestation.
+
+### Operational next gate
+
+Prepare the dedicated standard account and private runtime only after
+explicit local account/setup authorization, with the administrator password
+and personal Hello interaction handled exclusively by the owner. Do not
+alter the existing Windows account, scheduled monitoring pilot, profile,
+credentials, stop or client configuration in place. Validate the native
+Hello signing app and attestation path before adopting this alternative.
+If the required attestation or trusted same-PC separation cannot be proven,
+remain blocked; manual GA4 exports remain a separate zero-additional-cost
+fallback. Do not call this equivalent to an independent hardware HSM.
+
+Official references:
+- https://learn.microsoft.com/en-us/windows/apps/develop/security/windows-hello
+- https://learn.microsoft.com/en-us/uwp/api/windows.security.credentials.keycredentialmanager.issupportedasync
+- https://learn.microsoft.com/en-us/uwp/api/windows.security.credentials.keycredential.getattestationasync
+- https://learn.microsoft.com/en-us/uwp/api/windows.security.credentials.keycredential.requestsignasync
+- https://learn.microsoft.com/en-us/uwp/api/windows.security.credentials.ui.userconsentverifier.checkavailabilityasync
+- https://learn.microsoft.com/en-us/windows/security/identity-protection/access-control/local-accounts
+- https://developers.google.com/identity/protocols/oauth2/native-app
+
+No new native account, owner key or credential has been provisioned by
+this candidate. No actual local user identities, device observations or
+private account material are published.
