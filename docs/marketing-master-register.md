@@ -153,7 +153,10 @@ three actions under the existing approval contract.
 Actions:
 - CREATE_PAUSED_SEARCH: one paused Search campaign, existing dedicated daily
   budget, manual CPC, paused groups/keywords/responsive search ads, explicit
-  location and language criteria and negative keywords. No new budget.
+  location criteria and negative keywords. No new budget. Manual Search
+  language criteria are unsupported; the legacy language_ids input must be
+  empty. Language matching is based on creative/landing-page language and
+  user preferences. Existing incompatible signed bundles are not reusable.
 - RENAME_PAUSED: one explicit name update; the non-shared budget name can
   follow the campaign.
 - PAUSE: an enabled Search campaign status proposal.
@@ -451,3 +454,68 @@ Real account identity, provider state, actual cost and quota, current child
 resource eligibility, complete dependencies, authenticated pre-state and
 owner approval, replay isolation, validation, actual execution and readback
 are still required. The master matrix and release flags are not promoted.
+
+
+## Existing Search campaign edit candidate
+
+`marketing_engine/ads_search_edit_candidate.py` adds thirteen strictly
+single-operation offline proposals against one owner-declared paused TEST
+Search campaign, one dedicated daily budget and a declared complete snapshot.
+No new Google transport, approval action or production release is added.
+
+| Group | Actions |
+|---|---|
+| Positive keywords | Add paused exact/phrase keyword; pause; resume review; remove paused keyword review |
+| Campaign negatives | Add or remove exact/phrase negative keyword |
+| Location targeting | Add positive/negative criterion or remove reviewed criterion; never remove the last declared positive target |
+| Assets | Link existing same-account SITELINK/CALLOUT or unlink advertiser-created link; never delete underlying asset |
+| Manual CPC | Change one Search ad group's CPC within declared budget |
+| Standard bidding | Propose MANUAL_CPC to MAXIMIZE_CONVERSIONS with explicit nested target CPA, declared conversion QA and spend/learning acknowledgment |
+| Budget | Propose one existing dedicated daily budget amount change, within declared daily/monthly planning limits and declared minimum |
+
+Each plan checks the exact resource and parent, rejects extra fields,
+non-TEST scope, enabled parent campaign, experiments, unknown dependencies,
+shared/aligned budgets, unsupported strategies or actions, and invalid/no-op
+state transitions as applicable. A declared inventory, conflict review,
+asset rights and eligibility or QA fingerprint is NOT verified evidence.
+Read actual account/parent/child state and dependencies before future
+provider validation. Budget proposals never enforce actual spend, provider
+minimums or remaining monthly exposure; a real budget change requires
+separate specific authority. No broad-match expansion, shared lists,
+creative edits/uploads, arbitrary bid strategies, shared budgets, or
+non-Search editing is included in this increment.
+
+Current Search-language compatibility correction: Google's Search campaign
+documentation and targeting matrix explicitly reject creation/update of
+manual language criteria. The existing Search builder now rejects nonempty
+language_ids rather than silently dropping a requested targeting option;
+synthetic tests require no language operation. Other supported channel
+language settings remain unchanged. No earlier signed Search bundle may be
+treated as valid for the changed request.
+
+Official references:
+- https://developers.google.com/google-ads/api/docs/campaigns/search-campaigns/getting-started
+- https://developers.google.com/google-ads/api/docs/targeting/criteria
+- https://developers.google.com/google-ads/api/reference/rpc/v26/AdGroupCriterionOperation
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignCriterionOperation
+- https://developers.google.com/google-ads/api/docs/assets/overview
+- https://developers.google.com/google-ads/api/fields/v26/campaign_asset
+- https://developers.google.com/google-ads/api/docs/campaigns/bidding/assign-strategies
+- https://developers.google.com/google-ads/api/docs/campaigns/bidding/strategy-types
+- https://developers.google.com/google-ads/api/reference/rpc/v26/MaximizeConversions
+- https://developers.google.com/google-ads/api/docs/client-libs/java/field-masks
+- https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignBudgetOperation
+- https://developers.google.com/google-ads/api/fields/v26/campaign_budget
+
+```sh
+python -m marketing_engine.ads_search_edit_candidate --config PRIVATE_CONFIG --client CLIENT --parameters PRIVATE_PARAMS --baseline PRIVATE_BASELINE
+python -m unittest discover -s tests -p test_ads_search_edit_candidate.py -v
+```
+
+Eight synthetic test methods cover all thirteen candidate actions, exact
+masks, ownership, budget/targeting guards, redaction, declaration binding,
+and rejection by the existing approval and both transport entry points.
+The v1.0 approval contract has no actions for these edits. All edit proposals
+remain review-only; no signed approval issuance, provider validation, actual
+account acceptance, writes or release. The master matrix remains a candidate
+inventory. No customer data, live snapshots or receipts belong in this repo.
