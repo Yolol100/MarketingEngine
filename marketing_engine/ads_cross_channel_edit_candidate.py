@@ -35,13 +35,13 @@ COMMON = ("action", "campaign_type", "observation")
 OBSERVATION = life.OBSERVATION_FIELDS + ("inventory_complete_declared",)
 
 
-def check_scope(cfg, client, params, baseline):
+def check_scope(cfg, client, params, baseline, *, action_fields=ACTIONS):
     f.obj(params)
     action, kind = params.get("action"), params.get("campaign_type")
-    search.need(type(action) is str and action in ACTIONS
+    search.need(type(action) is str and action in action_fields
                 and type(kind) is str and kind in life.CHANNELS,
                 "CROSS_EDIT_UNSUPPORTED_ACTION_OR_VARIANT")
-    f.exact(params, COMMON + ACTIONS[action])
+    f.exact(params, COMMON + action_fields[action])
     o = f.exact(params["observation"], OBSERVATION)
     life.evidence(o["snapshot_sha256"])
     search.need(o["observed_campaign_type"] == kind and o["experiment_type"] == "BASE"
