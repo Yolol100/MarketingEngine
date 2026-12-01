@@ -257,7 +257,10 @@ def run_daily(cfg, client, bundle_path, directory):
     root, identity = directory_path(directory)
     started = utc_now()
     _, raw = _read_bound(bundle_path, allowed_suffixes=(".json",))
-    return _record_daily(cfg, client, raw, root, identity, started)
+    def before_publish():
+        search.need(directory_path(directory) == (root, identity), "PIPELINE_CONTEXT_CHANGED")
+    return _record_daily(cfg, client, raw, root, identity, started,
+                         before_publish=before_publish)
 
 
 def _record_daily(cfg, client, raw, root, identity, started, *, before_publish=lambda: None):
@@ -267,7 +270,7 @@ def _record_daily(cfg, client, raw, root, identity, started, *, before_publish=l
     before_publish()
     ended = utc_now()
     search.need(started <= ended and ended.date() == slot
-                and directory_path(directory) == (root, identity), "PIPELINE_CONTEXT_CHANGED")
+                and directory_path(root) == (root, identity), "PIPELINE_CONTEXT_CHANGED")
     key = account_key(cfg, client)
     payload = {"schema_version": 1, "slot_utc": slot.isoformat(), "account_key": key,
                "config_sha256": sha(cfg), "overview": overview}
