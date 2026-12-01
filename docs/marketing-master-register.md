@@ -142,3 +142,61 @@ route links, mandatory evidence fields and fail-closed candidate declarations.
 It runs without contacting providers, reading credentials or changing state.
 It is not the runtime approval verifier. All candidate work items are blocked;
 the existing GA4 owner pilot and independent authorization remain required.
+
+## First executable offline Search candidate
+
+`marketing_engine/ads_search_candidate.py` implements bounded, test-declared
+offline request construction and redacted review receipts. It is not registered
+with a provider transport or the existing signed CREATE_PAUSED approval bridge.
+
+Actions:
+- CREATE_PAUSED_SEARCH: one paused Search campaign, existing dedicated daily
+  budget, manual CPC, paused groups/keywords/responsive search ads, explicit
+  location and language criteria and negative keywords. No new budget.
+- RENAME_PAUSED: one explicit name update; the non-shared budget name can
+  follow the campaign.
+- PAUSE: an enabled Search campaign status proposal.
+- ENABLE_REVIEW: a paused campaign status proposal only, not publication.
+  The child resources created by the bundle remain paused; enabling the parent
+  is not a complete launch workflow.
+- REMOVE_PAUSED_REVIEW: a paused campaign removal proposal only; no automatic
+  undo or removal of a budget.
+
+The exact client/customer/manager mapping, declared TEST environment, dedicated
+budget baseline, integer micros, daily/monthly planning limits, nonpolitical
+attestation and fixed operation set are checked locally. The budget limits
+are not a hard spend cap. Baselines are owner-declared, not authenticated;
+reference count alone cannot prove historical or complete budget dependencies.
+All request bodies use validateOnly=true and partialFailure=false. No provider
+validation, actual identity check, cryptographic authorization, replay
+reservation or external change is performed. Real publication requires a
+separate approval for each exact action and verified campaign/child readiness,
+consent, budget, runtime, provider readback, reconciliation and recovery.
+
+Run from the reviewed checkout with private files outside Git:
+
+```sh
+python -m marketing_engine.ads_search_candidate --config PRIVATE_CONFIG --client CLIENT --parameters PRIVATE_PARAMS --baseline PRIVATE_BASELINE
+python -m unittest discover -s tests -p test_ads_search_candidate.py -v
+```
+
+Fixture shapes and conservative limits are defined by the module and synthetic
+tests. The review prints only fingerprints, counts and explicit blocked
+statuses. Do not put real customer inputs or receipts in this public repository.
+
+Official v26 references used for the design:
+- [Bulk mutations](https://developers.google.com/google-ads/api/docs/mutating/bulk-mutate):
+  temporary resource names, operation order, atomicity and validation-only.
+- [CampaignOperation](https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignOperation):
+  create/update/remove and explicit update mask.
+- [CampaignBudget](https://developers.google.com/google-ads/api/reference/rpc/v26/CampaignBudget):
+  daily amount, budget type, shared-budget status/name side effects and
+  reference count.
+- [Campaign budget restrictions](https://developers.google.com/google-ads/api/docs/campaigns/budgets/restrictions-errors):
+  shared-budget and removal constraints.
+
+Progress: offline implementation candidate for a subset of master.ads.search,
+master.ads.activation and related lifecycle/targeting requirements. The
+master matrix intentionally does not promote any method to individually verified
+or released. Other campaign types, child-resource lifecycle changes, full
+approval integration and actual test-account validation remain open.
