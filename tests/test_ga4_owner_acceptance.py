@@ -92,6 +92,15 @@ class AcceptanceTests(unittest.TestCase):
             bad = dict(record, claims=dict(record["claims"], read_access_verified=value))
             with self.assertRaisesRegex(Blocked, "OBSERVATION_INVALID"):
                 a.check_observation(bad, record["record_type"], record["claims"], now)
+        # A receipt is still signed when the underlying observation expires.
+        # Check the clock at use, not only the signature's issuance.
+        boundary = dict(record, observed_at=now-a.MAX_OBSERVATION_AGE)
+        a.check_observation(boundary, record["record_type"], record["claims"], now, now=now)
+        with self.assertRaisesRegex(Blocked, "OBSERVATION_INVALID"):
+            a.check_observation(boundary, record["record_type"], record["claims"], now, now=now+1)
+        with self.assertRaisesRegex(Blocked, "OBSERVATION_INVALID"):
+            a.check_observation(dict(record, observed_at=now+1), record["record_type"],
+                                record["claims"], now, now=now+2)
         stale = dict(record, observed_at=now-a.MAX_OBSERVATION_AGE-1)
         with self.assertRaisesRegex(Blocked, "OBSERVATION_INVALID"):
             a.check_observation(stale, record["record_type"], record["claims"], now)
@@ -154,6 +163,24 @@ class AcceptanceTests(unittest.TestCase):
                     records[name] = dict(original, observed_at=now-1)
                     with self.subTest(field=field), self.assertRaisesRegex(Blocked, "EVIDENCE_CHANGED"):
                         a.verify_documents("unused", payload, ctx, now=now)
+                finally:
+                    records[name] = original
+            # Rebind hashes to emulate a correctly signed envelope whose
+            # observations are stale at use or malformed. No private files or
+            # actual Google/HSM operations are involved.
+            for field, name in a.EVIDENCE_NAMES.items():
+                original = records[name]
+                try:
+                    records[name] = dict(original, observed_at=now-a.MAX_OBSERVATION_AGE)
+                    modified = dict(payload, **{field: sha(records[name])})
+                    a.verify_documents("unused", modified, ctx, now=now)
+                    with self.subTest(stale=field), self.assertRaisesRegex(Blocked, "OBSERVATION_INVALID"):
+                        a.verify_documents("unused", modified, ctx, now=now+1)
+                    for value in (None, [], "not-an-object", 0, True):
+                        records[name] = dict(original, claims=value)
+                        modified = dict(payload, **{field: sha(records[name])})
+                        with self.subTest(malformed=field, value=value), self.assertRaisesRegex(Blocked, "OBSERVATION_INVALID"):
+                            a.verify_documents("unused", modified, ctx, now=now)
                 finally:
                     records[name] = original
             for field, claim in (

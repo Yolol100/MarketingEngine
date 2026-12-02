@@ -92,7 +92,8 @@ def verify_envelope(envelope):
     return envelope["payload"]
 
 
-def check_observation(record, kind, claims, issued_at):
+def check_observation(record, kind, claims, issued_at, *, now=None):
+    now = issued_at if now is None else now
     # Evidence documents must be explicit owner observations, not bare PASS
     # receipts. The signature attests that their real sources were checked.
     # No token, secret, email or raw subject is needed in these files.
@@ -103,7 +104,7 @@ def check_observation(record, kind, claims, issued_at):
          and isinstance(record["source_artifact_sha256"], str)
          and gate.HEX64.fullmatch(record["source_artifact_sha256"])
          and type(record["observed_at"]) is int
-         and issued_at - MAX_OBSERVATION_AGE <= record["observed_at"] <= issued_at
+         and now - MAX_OBSERVATION_AGE <= record["observed_at"] <= issued_at <= now
          and type(record["claims"]) is dict
          and canonical(record["claims"]) == canonical(claims),
          "OWNER_ACCEPTANCE_OBSERVATION_INVALID")
@@ -126,14 +127,16 @@ def verify_documents(root, payload, ctx, *, now=None):
              "OWNER_ACCEPTANCE_EVIDENCE_MISSING")
         record, digest = owner.private_document(root, name)
         need(digest == expected, "OWNER_ACCEPTANCE_EVIDENCE_CHANGED")
+        need(type(record) is dict and type(record.get("claims")) is dict,
+             "OWNER_ACCEPTANCE_OBSERVATION_INVALID")
         docs[field] = record
     common = {k: payload[k] for k in ("project_id", "oauth_document_sha256")}
     check_observation(docs["project_evidence_sha256"], "OWNER_OBSERVED_GOOGLE_CLOUD_PROJECT_CLIENT",
                       {**common, "project_number": payload["project_number"],
-                       "desktop_client_verified": True}, payload["issued_at"])
+                       "desktop_client_verified": True}, payload["issued_at"], now=now)
     check_observation(docs["principal_evidence_sha256"], "OWNER_OBSERVED_VERIFIED_GOOGLE_SUBJECT",
                       {**common, "subject_sha256": payload["subject_sha256"],
-                       "stable_subject_verified": True}, payload["issued_at"])
+                       "stable_subject_verified": True}, payload["issued_at"], now=now)
     role = docs["property_role_evidence_sha256"].get("claims", {}).get("role")
     need(role in ("viewer", "analyst", "marketer", "editor", "administrator"),
          "OWNER_ACCEPTANCE_PROPERTY_ROLE_INVALID")
@@ -141,7 +144,7 @@ def verify_documents(root, payload, ctx, *, now=None):
                       {"subject_sha256": payload["subject_sha256"],
                        "property_id": ctx["policy"]["property_id"], "role": role,
                        "read_access_verified": True, "scope_sha256": payload["scope_sha256"]},
-                      payload["issued_at"])
+                      payload["issued_at"], now=now)
     hsm_claims = docs["hsm_key_evidence_sha256"].get("claims", {})
     key_version_hash = hsm_claims.get("key_version_name_sha256")
     attestation_hash = hsm_claims.get("hsm_attestation_sha256")
@@ -156,7 +159,7 @@ def verify_documents(root, payload, ctx, *, now=None):
                        "hsm_attestation_sha256": attestation_hash,
                        "hsm_attestation_verified": True,
                        "public_key_sha256": hashlib.sha256(require_key()).hexdigest()},
-                      payload["issued_at"])
+                      payload["issued_at"], now=now)
     runtime = {k: payload[k] for k in ("commit", "qa_sha256", "runtime_sha256")}
     disposition = docs["runtime_acceptance_sha256"].get("claims", {}).get("security_disposition")
     need(disposition in ("PATCHED_AND_VERIFIED", "DOCUMENTED_RESIDUAL_RISK_ACCEPTED"),
@@ -164,12 +167,12 @@ def verify_documents(root, payload, ctx, *, now=None):
     check_observation(docs["runtime_acceptance_sha256"], "OWNER_ACCEPTED_LIVE_RUNTIME",
                       {**runtime, "security_disposition": disposition,
                        "integrity_verified": True, "live_runtime_accepted": True},
-                      payload["issued_at"])
+                      payload["issued_at"], now=now)
     check_observation(docs["live_risk_acceptance_sha256"], "OWNER_EXPLICIT_LIVE_RISK_DECISION",
                       {**runtime, "security_disposition": disposition,
                        "risk_sha256": payload["risk_sha256"], "scope_sha256": payload["scope_sha256"],
                        "same_user_process_memory_risk_accepted": True,
-                       "live_risk_accepted": True, "max_reports": 1}, payload["issued_at"])
+                       "live_risk_accepted": True, "max_reports": 1}, payload["issued_at"], now=now)
 
 
 def read_verified(root, ctx):
