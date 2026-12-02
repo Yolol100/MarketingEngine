@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from marketing_engine import core, monitoring as m, transport, provider_validation
+from marketing_engine import core, monitoring as m, transport
 from marketing_engine.cli import main
 
 ID = 'a' * 32

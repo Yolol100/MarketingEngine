@@ -10,7 +10,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from marketing_engine.matrix_support import expand_candidate, load_json, unique_object
+from marketing_engine.matrix_support import expand_candidate, load_json, unique_object as unique_object
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = ROOT / "contracts" / "marketing-master-register.v1.json"

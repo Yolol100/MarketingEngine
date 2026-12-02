@@ -6,7 +6,6 @@ All request bodies remain validateOnly; no execution path is added.
 """
 import argparse
 import json
-import re
 import unicodedata
 
 from . import final_routes as f

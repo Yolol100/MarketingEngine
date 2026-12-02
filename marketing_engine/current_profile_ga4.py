@@ -17,7 +17,7 @@ from .core import Blocked, build_plan, canonical, load_config, private_path, sha
 from .owner_connection_test import (
     non_elevated_windows, request_json, TOKEN_URL
 )
-from .preflight import AUTH, PROJECT, inspect_desktop_client, read_private_json
+from .preflight import PROJECT, read_private_json
 
 # A separately reviewed release is required. No CLI/env/config override.
 CURRENT_PROFILE_GA4_RELEASED = False

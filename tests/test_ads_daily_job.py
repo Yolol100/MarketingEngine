@@ -1,19 +1,17 @@
 """Fixed-file Ads inbox, daily review, and local notice integration."""
-import copy
 import hashlib
 import io
 import json
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 from marketing_engine import ads_daily_job as job, ads_optimization_pipeline as pipe
 from marketing_engine import provider_validation, transport
 from marketing_engine.core import Blocked, canonical, sha, CANCEL
-from test_ads_optimization_pipeline import bundle, NOW, CFG, CUSTOMER, response
+from test_ads_optimization_pipeline import bundle, NOW, CFG, CUSTOMER
 
 
 class DailyJobTests(unittest.TestCase):

@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 import re
 from .core import Blocked, RequestPlan, stop_requested, canonical, load_config, audit, valid_field
-from .final_routes import exact, arr, token, text, mapping, target, load_json, paused_plan, base
+from .final_routes import exact, arr, token, mapping, target, load_json, paused_plan, base
 from . import transport
 
 OPERATIONS=frozenset(('ads.mutation_paused','datamanager.conversions','datamanager.audiences'))

@@ -11,7 +11,7 @@ from .ads_report_plans import ADS_REPORTS, CHANNEL_REPORTS
 from .core import Blocked
 from .export_check import _read_json
 from .report_plans import report_plan
-from .report_pages import MAX_ROWS, MAX_OUTPUT, _append_csv, _dimension, _safe_cell, _write_new_csv
+from .report_pages import MAX_ROWS, _append_csv, _dimension, _safe_cell, _write_new_csv
 
 PAGE_SIZE=10000
 MAX_PAGES=11

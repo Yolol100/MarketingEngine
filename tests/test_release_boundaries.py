@@ -9,7 +9,7 @@ from marketing_engine.core import Blocked, OPERATIONS, build_plan
 from marketing_engine.report_plans import REPORTS, GA4, GSC, EXTRA_DATED, report_plan
 from marketing_engine.ads_report_plans import ADS_REPORTS
 from marketing_engine.report_collect import collect, derive_page
-from marketing_engine.parameter_collect import build, page_plan
+from marketing_engine.parameter_collect import build
 from marketing_engine.final_routes import cloud_plan, dm_status_plan
 from test_report_collect import CFG as REPORT_CFG, A, B, FIXTURES
 from test_parameter_collect import BASE, HISTORY, FORECAST, CHANGES

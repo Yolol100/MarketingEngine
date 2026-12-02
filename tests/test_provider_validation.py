@@ -1,5 +1,4 @@
 import copy
-import hashlib
 import json
 import tempfile
 import unittest
@@ -8,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 from marketing_engine import transport, provider_validation as v
-from marketing_engine.core import Blocked,CANCEL,RequestPlan
+from marketing_engine.core import Blocked,CANCEL
 from marketing_engine.local_validation import runtime_health
 
 CFG={'schema_version':1,'live_reads_enabled':True,'clients':{'example':{'ads_customer_id':'1234567890','ads_login_customer_id':'9876543210'}}}

@@ -1,4 +1,4 @@
-"""Repository source inventory for this cleanup review. No provider access."""
+"""Offline source-hygiene regression check; explicit reexports are retained."""
 import ast
 import collections
 import hashlib
@@ -68,7 +68,8 @@ class RepositoryHygieneReview(unittest.TestCase):
                             key = (getattr(node, "module", None), getattr(node, "level", 0), alias.name, alias.asname)
                             imports[key] += 1
                             if (name != "*" and getattr(node, "module", None) != "__future__"
-                                    and name not in names and name not in string_words and path.name != "__init__.py"):
+                                    and name not in names and name not in string_words
+                                    and alias.asname != alias.name and path.name != "__init__.py"):
                                 unused.append((rel, node.lineno, alias.name, name))
                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not rel.startswith("tests/"):
                         body = node.body[1:] if ast.get_docstring(node) else node.body
@@ -91,3 +92,6 @@ class RepositoryHygieneReview(unittest.TestCase):
         print("HYGIENE_REVIEW " + json.dumps(result, ensure_ascii=True, sort_keys=True))
         self.assertFalse(duplicate_defs)
         self.assertFalse(duplicate_imports)
+        self.assertFalse(missing_links)
+        self.assertFalse(result["duplicate_files"])
+        self.assertFalse(unused, "Review unused imports; declare intentional reexports explicitly.")
