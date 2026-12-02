@@ -759,3 +759,7 @@ workflow pinned to its reviewed commit. Do not update that checkout or
 alter its tasks in place. Deployment of the new daily review schedule,
 actual authorized collection, and off-host notification delivery remain open.
 No provider cost, credential provisioning or production release is authorized.
+
+## Additional zero-cost action candidates
+
+See [zero-cost additions](zero-cost-additions.md) and [the additive action register](../contracts/zero-cost-additions.v1.json). Three offline URL builders and 37 blocked external actions; this supplement does not grant provider rights, add a live route, alter billing or replace the pinned master matrix.
