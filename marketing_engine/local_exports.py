@@ -17,6 +17,9 @@ MAX_FILES=500
 MAX_FILE=64*1024*1024
 MAX_TOTAL=256*1024*1024
 MAX_DEPTH=4
+# Nonblocking regular-file opens avoid hanging if an entry is replaced by a FIFO.
+_READ_FLAGS = (os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+               | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
 
 def _unsafe(info):
     return (not stat.S_ISREG(info.st_mode) or bool(getattr(info,"st_file_attributes",0)&0x400)
@@ -73,9 +76,38 @@ def _require_directory(path,expected):
     if _directory_stamp(path)!=expected:
         raise Blocked("EXPORT_DIRECTORY_CHANGED")
 
+def _read_snapshot(path, limit, *, unsafe_code, changed_code, parent=None):
+    """Bounded, read-only snapshot of a resolved private regular file.
+
+    The caller remains responsible for input type and any format-specific
+    requirements (such as a quiescent database). Not a filesystem sandbox.
+    """
+    expected = path.lstat()
+    if _unsafe(expected) or expected.st_size > limit:
+        raise Blocked(unsafe_code)
+    if parent is None:
+        parent = _directory_stamp(path.parent)
+    _require_directory(path.parent, parent)
+    with os.fdopen(os.open(path, _READ_FLAGS), 'rb') as stream:
+        first = os.fstat(stream.fileno())
+        if _unsafe(first) or not _same_open_file(expected, first):
+            raise Blocked(changed_code)
+        _bound_path(stream, path)
+        _require_directory(path.parent, parent)
+        raw = stream.read(limit + 1)
+        last = os.fstat(stream.fileno())
+        _bound_path(stream, path)
+        if (len(raw) != expected.st_size or len(raw) > limit
+                or _unsafe(last) or _identity(last) != _identity(first)):
+            raise Blocked(changed_code)
+        if private_path(path) != path or _identity(path.lstat()) != _identity(expected):
+            raise Blocked(changed_code)
+        _require_directory(path.parent, parent)
+    return raw
+
+
 def _digest(path, expected):
-    flags=os.O_RDONLY | getattr(os,"O_BINARY",0) | getattr(os,"O_NOFOLLOW",0)
-    fd=os.open(path,flags)
+    fd=os.open(path,_READ_FLAGS)
     with os.fdopen(fd,"rb") as stream:
         first=os.fstat(stream.fileno())
         if _unsafe(first) or not _same_open_file(expected,first):

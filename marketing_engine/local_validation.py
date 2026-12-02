@@ -5,12 +5,11 @@ from datetime import datetime, timezone
 import csv
 import hashlib
 import io
-import os
 import re
 import sqlite3
 from .core import Blocked, stop_requested, load_config, private_path, OPERATIONS
 from .export_check import _read_bound, _text, MAX_COLUMNS, MAX_ROWS, MAX_BYTES
-from .local_exports import _unsafe, _identity, _same_open_file, _bound_path, _directory_stamp, _require_directory
+from .local_exports import _read_snapshot, _directory_stamp, _require_directory
 from .transport import REAL_TRANSPORT_RELEASED
 
 
@@ -67,15 +66,9 @@ def _audit_bytes(path):
             try: path.with_name(path.name+suffix).lstat()
             except FileNotFoundError: continue
             raise Blocked('AUDIT_DATABASE_NOT_QUIESCENT')
-    no_sidecars(); expected=path.lstat()
-    if _unsafe(expected) or expected.st_size>MAX_BYTES: raise Blocked('AUDIT_DATABASE_UNSAFE')
-    flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NOFOLLOW',0)
-    with os.fdopen(os.open(path,flags),'rb') as stream:
-        first=os.fstat(stream.fileno())
-        if _unsafe(first) or not _same_open_file(expected,first): raise Blocked('AUDIT_DATABASE_CHANGED')
-        _bound_path(stream,path); raw=stream.read(MAX_BYTES+1); _bound_path(stream,path)
-        if len(raw)!=expected.st_size or _identity(os.fstat(stream.fileno()))!=_identity(first) or _identity(path.lstat())!=_identity(expected):
-            raise Blocked('AUDIT_DATABASE_CHANGED')
+    no_sidecars()
+    raw = _read_snapshot(path, MAX_BYTES, unsafe_code='AUDIT_DATABASE_UNSAFE',
+                         changed_code='AUDIT_DATABASE_CHANGED', parent=parent)
     no_sidecars(); _require_directory(path.parent,parent)
     if not raw.startswith(b'SQLite format 3\x00'): raise Blocked('AUDIT_DATABASE_INVALID')
     return raw

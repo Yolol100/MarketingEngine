@@ -2,13 +2,12 @@
 import csv
 import io
 import math
-import os
 import re
 import stat
 import zipfile
 import zlib
 from .core import Blocked, private_path, bounded_json_loads
-from .local_exports import SENSITIVE, _unsafe, _identity, _same_open_file, _bound_path, _directory_stamp, _require_directory
+from .local_exports import SENSITIVE, _read_snapshot
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_ROWS = 100000
@@ -20,26 +19,9 @@ def _read_bound(filename, *, allowed_suffixes=(".csv",".json",".zip")):
     path=private_path(filename)
     if path.suffix.lower() not in allowed_suffixes or SENSITIVE.search(path.name):
         raise Blocked("UNSUPPORTED_OR_SENSITIVE_EXPORT")
-    expected=path.lstat()
-    if _unsafe(expected) or expected.st_size > MAX_BYTES:
-        raise Blocked("UNSAFE_OR_OVERSIZE_EXPORT")
-    parent=_directory_stamp(path.parent)
-    flags=os.O_RDONLY | getattr(os,"O_BINARY",0) | getattr(os,"O_NOFOLLOW",0)
-    with os.fdopen(os.open(path,flags),"rb") as stream:
-        first=os.fstat(stream.fileno())
-        if _unsafe(first) or not _same_open_file(expected,first):
-            raise Blocked("EXPORT_CHANGED")
-        _bound_path(stream,path)
-        _require_directory(path.parent,parent)
-        raw=stream.read(MAX_BYTES+1)
-        last=os.fstat(stream.fileno())
-        _bound_path(stream,path)
-        if len(raw)!=expected.st_size or len(raw)>MAX_BYTES or _unsafe(last) or _identity(last)!=_identity(first):
-            raise Blocked("EXPORT_CHANGED")
-        if private_path(path)!=path or _identity(path.lstat())!=_identity(expected):
-            raise Blocked("EXPORT_CHANGED")
-        _require_directory(path.parent,parent)
-    return path.suffix.lower(),raw
+    raw = _read_snapshot(path, MAX_BYTES, unsafe_code="UNSAFE_OR_OVERSIZE_EXPORT",
+                         changed_code="EXPORT_CHANGED")
+    return path.suffix.lower(), raw
 
 def _read_json(filename, *, required_code, invalid_code, max_bytes=MAX_BYTES, parse_float=float):
     """Reuse the bound file read; retain caller-specific format and parse errors."""
