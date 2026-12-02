@@ -95,7 +95,7 @@ def bounded_json_loads(raw, *, parse_float=float):
     return value
 
 
-def private_path(path, *, must_exist=True):
+def _local_path(path, *, must_exist=True):
     try:
         original = Path(path).expanduser().absolute()
     except (RuntimeError, OSError):
@@ -112,9 +112,13 @@ def private_path(path, *, must_exist=True):
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             raise Blocked("SYMLINK_BLOCKED")
     try:
-        resolved = original.resolve(strict=must_exist)
-    except OSError:
+        return original.resolve(strict=must_exist)
+    except (OSError, RuntimeError):
         raise Blocked("PRIVATE_PATH_UNAVAILABLE") from None
+
+
+def private_path(path, *, must_exist=True):
+    resolved = _local_path(path, must_exist=must_exist)
     if resolved == ROOT or ROOT in resolved.parents:
         raise Blocked("PRIVATE_PATH_IN_CHECKOUT")
     if any((p / ".git").exists() for p in (resolved, *resolved.parents)):

@@ -232,7 +232,7 @@ def main(argv=None):
                       "optional_recorded_report_routes": sorted(OPTIONAL_REPORTS),
                       "offline_targeted_planners": sorted(TARGETED_REPORTS),
                       "offline_keyword_change_planners": sorted(PLANNING_OPERATIONS),
-                      "offline_tools": ["google-checklist","export-coverage","inventory-files","export-report-plan","check-export","export-recorded-report","export-recorded-ads","export-recorded-optional","targeted-report-plan","review-targeted-capture","planning-preview","export-recorded-planning","manual-export-plan","review-manual-export","review-local-evidence","compare-gtm-exports","compare-csv-roundtrip","runtime-health","watchdog-check","monitor-sample","monitor-status"],
+                      "offline_tools": ["zero-cost","google-checklist","export-coverage","inventory-files","export-report-plan","check-export","export-recorded-report","export-recorded-ads","export-recorded-optional","targeted-report-plan","review-targeted-capture","planning-preview","export-recorded-planning","manual-export-plan","review-manual-export","review-local-evidence","compare-gtm-exports","compare-csv-roundtrip","runtime-health","watchdog-check","monitor-sample","monitor-status"],
                       "provider_access": "NOT_RUN", "live_write_allowed": False}
         elif a.command == "auth-preflight":
             _, cfg = load_config(a.config)

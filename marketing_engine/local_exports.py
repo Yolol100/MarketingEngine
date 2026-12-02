@@ -63,8 +63,8 @@ def _bound_path(stream, path):
     if os.path.normcase(os.path.normpath(actual))!=os.path.normcase(os.path.normpath(str(path))):
         raise Blocked("EXPORT_HANDLE_PATH_MISMATCH")
 
-def _directory_stamp(path):
-    resolved=private_path(path)
+def _directory_stamp(path, resolver=private_path):
+    resolved=resolver(path)
     if resolved!=path:
         raise Blocked("EXPORT_DIRECTORY_CHANGED")
     info=path.lstat()
@@ -72,12 +72,12 @@ def _directory_stamp(path):
         raise Blocked("EXPORT_DIRECTORY_CHANGED")
     return _identity(info)
 
-def _require_directory(path,expected):
-    if _directory_stamp(path)!=expected:
+def _require_directory(path,expected,resolver=private_path):
+    if _directory_stamp(path,resolver)!=expected:
         raise Blocked("EXPORT_DIRECTORY_CHANGED")
 
-def _read_snapshot(path, limit, *, unsafe_code, changed_code, parent=None):
-    """Bounded, read-only snapshot of a resolved private regular file.
+def _read_snapshot(path, limit, *, unsafe_code, changed_code, parent=None, resolver=private_path):
+    """Bounded, read-only snapshot; private paths are required by default.
 
     The caller remains responsible for input type and any format-specific
     requirements (such as a quiescent database). Not a filesystem sandbox.
@@ -86,23 +86,23 @@ def _read_snapshot(path, limit, *, unsafe_code, changed_code, parent=None):
     if _unsafe(expected) or expected.st_size > limit:
         raise Blocked(unsafe_code)
     if parent is None:
-        parent = _directory_stamp(path.parent)
-    _require_directory(path.parent, parent)
+        parent = _directory_stamp(path.parent, resolver)
+    _require_directory(path.parent, parent, resolver)
     with os.fdopen(os.open(path, _READ_FLAGS), 'rb') as stream:
         first = os.fstat(stream.fileno())
         if _unsafe(first) or not _same_open_file(expected, first):
             raise Blocked(changed_code)
         _bound_path(stream, path)
-        _require_directory(path.parent, parent)
+        _require_directory(path.parent, parent, resolver)
         raw = stream.read(limit + 1)
         last = os.fstat(stream.fileno())
         _bound_path(stream, path)
         if (len(raw) != expected.st_size or len(raw) > limit
                 or _unsafe(last) or _identity(last) != _identity(first)):
             raise Blocked(changed_code)
-        if private_path(path) != path or _identity(path.lstat()) != _identity(expected):
+        if resolver(path) != path or _identity(path.lstat()) != _identity(expected):
             raise Blocked(changed_code)
-        _require_directory(path.parent, parent)
+        _require_directory(path.parent, parent, resolver)
     return raw
 
 

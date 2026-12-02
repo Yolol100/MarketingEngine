@@ -11,12 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / 'contracts' / 'zero-cost-additions.v1.json'
 MATRIX = ROOT / 'contracts' / 'marketing-method-matrix.v1.json'
 BASE_BLOB = '4220df9aaa6e47fb1435c33d029771771901ab73'
+REGISTRY_BLOB = '7a971a66ea6268b7a3477727ec43a0f1c381f4f9'
 LOCAL_ACTIONS = frozenset({'local.utm.build', 'local.maps.search_url', 'local.maps.directions_url'})
 UTM_KEYS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_source_platform', 'utm_content', 'utm_term')
 
 
 def load_registry():
-    data, _ = load_json(REGISTRY)
+    data, blob = load_json(REGISTRY)
     if (type(data.get('schema_version')) is not int or data['schema_version'] != 1
             or data.get('candidate_only') is not True
             or data.get('base_matrix_git_blob') != BASE_BLOB
@@ -68,6 +69,8 @@ def load_registry():
             raise ValueError('Unsafe action metadata')
     if not LOCAL_ACTIONS.issubset(ids):
         raise ValueError('Local actions missing')
+    if blob != REGISTRY_BLOB:
+        raise ValueError('Registry differs from reviewed Git blob')
     return data
 
 
@@ -85,7 +88,7 @@ def public_https_url(url):
         raise ValueError('Invalid URL')
     p = urlsplit(url)
     host = p.hostname or ''
-    if p.scheme != 'https' or p.username is not None or p.password is not None or not host or p.port not in (None, 443):
+    if p.scheme != 'https' or p.username is not None or p.password is not None or not host or p.netloc.endswith(':') or p.port not in (None, 443):
         raise ValueError('Require HTTPS public destination without credentials')
     try:
         ipaddress.ip_address(host)

@@ -32,4 +32,4 @@ The generic provider transports remain locked and live writes are not implemente
 - Controller integration and request binding: [integration](docs/integration.md), [controller handoff](docs/controller-handoff.md).
 - Report/validation/handoff details: [export coverage](docs/export-coverage.md), [candidate routes](docs/final-candidate.md), [offline handoffs](docs/offline-handoffs.md).
 
-Existing detailed documentation is retained for specialist use. CI still checks the fixed offline suite, pinned cryptographic tests and synthetic Chrome fixture; no actual Google data, credentials or deployment is involved.
+The repository hygiene test reads tracked Git files only and blocks ignored runtime/generated paths that enter the index. It does not scan private untracked data or substitute for secret scanning. Existing detailed documentation is retained for specialist use. CI still checks the fixed offline suite, pinned cryptographic tests and synthetic Chrome fixture; no actual Google data, credentials or deployment is involved.
