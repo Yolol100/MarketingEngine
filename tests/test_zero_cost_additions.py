@@ -167,6 +167,42 @@ class ZeroCostAdditionsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     z.load_registry()
 
+    def test_incomplete_registry_and_invalid_action_metadata(self):
+        data = z.load_registry()
+        edits = (
+            lambda d: d['actions'].pop(0),
+            lambda d: d.update(actions={}),
+            lambda d: d.update(policy=[]),
+            lambda d: d['actions'].__setitem__(0, None),
+            lambda d: d['actions'][0].update(id='invalid id'),
+            lambda d: d['actions'][0].update(cost_class='PAID'),
+            lambda d: d['actions'][0].update(action_class='unknown'),
+        )
+        with tempfile.TemporaryDirectory() as d, patch.object(z, 'REGISTRY', Path(d)/'registry.json'):
+            for edit in edits:
+                changed = json.loads(json.dumps(data))
+                edit(changed)
+                z.REGISTRY.write_text(json.dumps(changed), encoding='utf-8')
+                with self.subTest(edit=edits.index(edit)), self.assertRaises(ValueError):
+                    z.load_registry()
+
+    def test_unknown_action_id_not_echoed(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(['zero-cost', 'classify', 'PRIVATE_UNKNOWN_INPUT']), 0)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertIsNone(result['action_id'])
+        self.assertNotIn('PRIVATE_UNKNOWN_INPUT', out.getvalue())
+
+    def test_register_links_match_existing_matrix(self):
+        _, matrix = status.load_validated()
+        registry = z.load_registry()
+        self.assertLessEqual(set(registry['preserved_existing_routes']), set(matrix['routes']))
+        for action in registry['actions']:
+            route = action['related_existing_route']
+            if route is not None:
+                self.assertIn(route, matrix['routes'])
+
     def test_shared_json_size_limit(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/'large.json'

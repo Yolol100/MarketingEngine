@@ -24,7 +24,9 @@ def load_registry():
             or data.get('live_write_allowed') is not False
             or data.get('provider_access') != 'NOT_RUN'):
         raise ValueError('Unsafe registry metadata')
-    policy = data['policy']
+    policy, actions = data.get('policy'), data.get('actions')
+    if type(policy) is not dict or type(actions) is not list or len(actions) != 40:
+        raise ValueError('Incomplete or invalid v1 registry')
     expected_policy = {
         'billing': 'DO_NOT_ENABLE', 'unknown_cost': 'BLOCK', 'scaled_tier': 'BLOCK',
         'ads_spend': 'BLOCK', 'quota_exhausted': 'STOP_ROUTE_NO_PAID_FALLBACK',
@@ -39,9 +41,12 @@ def load_registry():
            for k, v in expected_policy.items()):
         raise ValueError('Unsafe registry policy')
     ids = set()
-    for record in data['actions']:
-        ident = record['id']
-        if not isinstance(ident, str) or not ident or ident in ids:
+    for record in actions:
+        if type(record) is not dict:
+            raise ValueError('Invalid action record')
+        ident = record.get('id')
+        if (not isinstance(ident, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', ident)
+                or ident in ids):
             raise ValueError('Invalid or duplicate action ID')
         ids.add(ident)
         local = ident in LOCAL_ACTIONS
@@ -53,7 +58,11 @@ def load_registry():
             'quota_actual': 'NOT_APPLICABLE' if local else 'NOT_VERIFIED',
             'exact_scope': 'NOT_APPLICABLE' if local else 'VERIFY_PER_ACTION',
         }
-        if (any(record.get(k) != v for k, v in expected.items())
+        if (record.get('action_class') not in ('draft', 'read', 'write', 'discovery',
+                                               'publish', 'delete', 'manual', 'local')
+                or record.get('cost_class') not in ('STANDARD_TIER_CONDITIONAL', 'UNKNOWN_BLOCK',
+                                                  'FREE_API_CONDITIONAL', 'FREE_UI_CONDITIONAL', 'ZERO_LOCAL')
+                or any(record.get(k) != v for k, v in expected.items())
                 or (local != (record.get('action_class') == 'local'))
                 or (local != (record.get('cost_class') == 'ZERO_LOCAL'))):
             raise ValueError('Unsafe action metadata')
@@ -136,7 +145,7 @@ def maps_url(action, **kwargs):
 def classify(action_id):
     """Classification only. Never issue a provider permission or execute a network call."""
     record = next((x for x in load_registry()['actions'] if x['id'] == action_id), None)
-    return {'action_id': action_id, 'status': 'LOCAL_ONLY' if record and action_id in LOCAL_ACTIONS else 'BLOCKED',
+    return {'action_id': record['id'] if record else None, 'status': 'LOCAL_ONLY' if record and action_id in LOCAL_ACTIONS else 'BLOCKED',
             'provider_access': 'NOT_RUN', 'live_read_allowed': False, 'live_write_allowed': False,
             'api_requests': 0, 'extra_cost_eur': 0}
 
