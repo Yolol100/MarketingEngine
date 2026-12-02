@@ -173,14 +173,19 @@ def verify_documents(root, payload, ctx, *, now=None):
                        "risk_sha256": payload["risk_sha256"], "scope_sha256": payload["scope_sha256"],
                        "same_user_process_memory_risk_accepted": True,
                        "live_risk_accepted": True, "max_reports": 1}, payload["issued_at"], now=now)
+    # Observation ages are inclusive integer seconds. The earliest following
+    # second (or signed envelope expiry) is the exclusive use deadline.
+    return min(payload["expires_at"], *(record["observed_at"] + MAX_OBSERVATION_AGE + 1
+                                        for record in docs.values()))
 
 
-def read_verified(root, ctx):
+def read_verified(root, ctx, *, include_deadline=False):
     # Even an otherwise valid file cannot choose its own trust anchor.
     require_key()
     root = private_path(root)
     gate.audit_profile(root, prepared_only=True)
     envelope, _ = owner.private_document(root, ENVELOPE_NAME)
     payload = verify_envelope(envelope)
-    verify_documents(root, payload, ctx)
-    return payload
+    deadline = verify_documents(root, payload, ctx)
+    need(int(time.time()) < deadline, "OWNER_TECHNICAL_ACCEPTANCE_EXPIRED")
+    return (payload, deadline) if include_deadline else payload

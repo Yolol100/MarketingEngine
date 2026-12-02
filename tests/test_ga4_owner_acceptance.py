@@ -156,7 +156,7 @@ class AcceptanceTests(unittest.TestCase):
 
         with patch.object(a, "OWNER_ACCEPTANCE_PUBLIC_KEY", self.public), \
              patch.object(a.owner, "private_document", side_effect=read):
-            a.verify_documents("unused", payload, ctx, now=now)
+            self.assertEqual(a.verify_documents("unused", payload, ctx, now=now), payload["expires_at"])
             for field, name in a.EVIDENCE_NAMES.items():
                 original = records[name]
                 try:
@@ -173,7 +173,7 @@ class AcceptanceTests(unittest.TestCase):
                 try:
                     records[name] = dict(original, observed_at=now-a.MAX_OBSERVATION_AGE)
                     modified = dict(payload, **{field: sha(records[name])})
-                    a.verify_documents("unused", modified, ctx, now=now)
+                    self.assertEqual(a.verify_documents("unused", modified, ctx, now=now), now+1)
                     with self.subTest(stale=field), self.assertRaisesRegex(Blocked, "OBSERVATION_INVALID"):
                         a.verify_documents("unused", modified, ctx, now=now+1)
                     for value in (None, [], "not-an-object", 0, True):
