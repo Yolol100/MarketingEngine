@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -6,6 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from marketing_engine import zero_cost_additions as z
+from marketing_engine import cli
+from scripts import marketing_master_status as status
 
 
 class ZeroCostAdditionsTests(unittest.TestCase):
@@ -140,10 +144,71 @@ class ZeroCostAdditionsTests(unittest.TestCase):
                          z.maps_url('directions', destination='B', origin='A'))
 
     def test_base_audit_counts(self):
-        evidence = json.loads((z.ROOT/'docs'/'base-matrix-audit.json').read_text())
-        self.assertEqual(evidence['matrix_git_blob'], z.BASE_BLOB)
-        self.assertEqual(sum(evidence['counts_by_cost_label'].values()), 324)
-        self.assertEqual(evidence['provider_accepted_route_groups'], 0)
+        evidence = z.audit_matrix(z.MATRIX)
+        master, matrix = status.load_validated()
+        self.assertEqual(evidence['matrix_blob'], z.BASE_BLOB)
+        self.assertEqual(evidence['method_candidates'], 324)
+        self.assertEqual(evidence['method_candidates'], len(status.worklist(matrix)))
+        self.assertEqual(evidence['requirements'], len(master['legacy_requirements']) + len(master['new_requirements']))
+        self.assertEqual(sum(evidence['cost_labels_not_grants'].values()), 324)
+        self.assertFalse(evidence['live_read_allowed'])
+
+    def test_registry_duplicate_keys_and_external_promotion(self):
+        raw = z.REGISTRY.read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/'registry.json'
+            with patch.object(z, 'REGISTRY', p):
+                p.write_text(raw.replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1', 1))
+                with self.assertRaisesRegex(ValueError, 'DUPLICATE_JSON_KEY'):
+                    z.load_registry()
+                data = json.loads(raw)
+                next(a for a in data['actions'] if a['release_state'] == 'BLOCKED')['implementation'] = 'OFFLINE_IMPLEMENTED'
+                p.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    z.load_registry()
+
+    def test_shared_json_size_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/'large.json'
+            p.write_bytes(b' ' * 2_000_001)
+            with self.assertRaisesRegex(ValueError, 'size limit'):
+                status.load_json(p)
+            with self.assertRaisesRegex(ValueError, 'size limit'):
+                z.audit_matrix(p)
+
+    def test_cli_summary_and_legacy_alias(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(['zero-cost']), 0)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result['supplement_actions'], 40)
+        self.assertEqual(result['local_actions'], 3)
+        self.assertEqual(result['blocked_external_actions'], 37)
+        self.assertEqual(result['production'], 'BLOCKED')
+        self.assertEqual(result['api_requests'], 0)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(z.main(['maps-search', 'Public museum']), 0)
+        self.assertEqual(json.loads(out.getvalue())['status'], 'LOCAL_ONLY')
+
+    def test_cli_utm_options_and_redacted_errors(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(['zero-cost', 'utm', 'https://example.com/',
+                                       '--source', 'x', '--medium', 'y', '--campaign', 'z',
+                                       '--source-platform', 'manual', '--content', 'A']), 0)
+        q = parse_qs(urlsplit(json.loads(out.getvalue())['url']).query)
+        self.assertEqual(q['utm_source_platform'], ['manual'])
+        self.assertEqual(q['utm_content'], ['A'])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(z.main(['utm', 'https://example.com/?token=PRIVATE',
+                                    '--source', 'x', '--medium', 'y', '--campaign', 'z']), 2)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result['code'], 'ZERO_COST_INVALID_OR_UNAVAILABLE')
+        self.assertNotIn('PRIVATE', out.getvalue())
+
+    def test_missing_registry_fails_closed_through_cli(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(z, 'REGISTRY', Path(d)/'missing.json'):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(cli.main(['zero-cost', 'registry']), 2)
+            self.assertEqual(json.loads(out.getvalue())['code'], 'ZERO_COST_INVALID_OR_UNAVAILABLE')
 
 
 if __name__ == '__main__':

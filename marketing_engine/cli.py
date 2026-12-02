@@ -34,6 +34,7 @@ from . import monitoring
 from . import final_routes as final
 from . import provider_validation as validation
 from . import candidate_handoff as handoff
+from . import zero_cost_additions as zero_cost
 
 
 class JsonArgumentParser(argparse.ArgumentParser):
@@ -63,6 +64,7 @@ def build_parser():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("capabilities")
     commands.add_parser("doctor")
+    zero_cost.add_arguments(commands.add_parser("zero-cost", help="Compact offline zero-cost overview and URL tools"))
     p = report_args(commands, "planning-preview", PLANNING_OPERATIONS, dates=False)
     p.add_argument("--parameters", required=True)
     p = report_args(commands, "read-parameterized", PARAMETERIZED_OPERATIONS)
@@ -190,7 +192,7 @@ def start_overview(config=None):
               "provider_access": runtime["provider_access"], "live_write_allowed": runtime["live_write_allowed"],
               "next_step": "Choose a private config with --config, or use an offline task.",
               "tasks": {"plan": "audit-plan", "reports": "plan", "exports": "google-checklist --summary",
-                        "file_check": "check-export", "advanced": "capabilities"}}
+                        "file_check": "check-export", "zero_cost": "zero-cost", "advanced": "capabilities"}}
     if config is None and runtime["platform"] == "Windows" and os.environ.get("LOCALAPPDATA"):
         config = Path(os.environ["LOCALAPPDATA"]) / "Webactueel" / "MarketingEngine" / "clients.json"
     if config is not None:
@@ -209,6 +211,8 @@ def main(argv=None):
         a = parser.parse_args(argv)
         if a.command == "start":
             result = start_overview(a.config)
+        elif a.command == "zero-cost":
+            result = zero_cost.run_action(a)
         elif a.command == "capabilities":
             result = {"version": __version__, "status": "CANDIDATE",
                       "operations": sorted(OPERATIONS), "production": "BLOCKED",

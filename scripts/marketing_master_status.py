@@ -5,11 +5,12 @@ All scopes, method families and costs in the matrix are candidates until
 individually verified; this module never executes a provider method.
 """
 import argparse
-import hashlib
 import json
 import re
 from collections import Counter
 from pathlib import Path
+
+from marketing_engine.matrix_support import expand_candidate, load_json, unique_object
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = ROOT / "contracts" / "marketing-master-register.v1.json"
@@ -34,22 +35,6 @@ REQUIREMENT_FIELDS = {
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
-
-
-def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        require(key not in result, "DUPLICATE_JSON_KEY")
-        result[key] = value
-    return result
-
-
-def load_json(path):
-    # Git's text checkout may use CRLF on Windows. Normalize only newlines.
-    text = path.read_text(encoding="utf-8")
-    data = text.encode("utf-8")
-    git_blob = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
-    return json.loads(text, object_pairs_hook=unique_object), git_blob
 
 
 def validate(master, matrix, master_blob):
@@ -124,14 +109,6 @@ def load_validated():
     matrix, _ = load_json(MATRIX)
     validate(master, matrix, blob)
     return master, matrix
-
-
-def expand_candidate(label):
-    """Only expand simple dotted method families, not arbitrary prose or URLs."""
-    match = re.fullmatch(r"([A-Za-z0-9_.]+\.)([a-z_]+(?:/[a-z_]+)+)", label)
-    if match:
-        return [match[1] + verb for verb in match[2].split("/")]
-    return [label]
 
 
 def candidate_risk(operation, label):

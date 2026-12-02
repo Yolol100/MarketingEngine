@@ -15,11 +15,12 @@ On Windows, this checks the standard current-profile private configuration using
 | Plan an account audit | audit-plan |
 | Preview a fixed report | plan |
 | Find supported exports | google-checklist --summary |
+| Review zero-cost actions / build campaign links | zero-cost; zero-cost --help |
 | Check a local export | check-export |
 | See all routes and options | capabilities; command --help |
 | Run technical acceptance | See [Windows acceptance](docs/windows-acceptance.md) and [crypto acceptance](docs/crypto-acceptance.md) |
 
-All commands use the same CLI (python -m marketing_engine or me-cli). Existing commands and JSON contracts remain available. Use contracts/example-config.json only as a synthetic example; keep actual config, profiles, credentials, audit databases and evidence outside Git.
+Start with `python -m marketing_engine zero-cost` for the compact cost and action overview. The full registry is available with `zero-cost registry`. Existing specialist module commands remain supported; the zero-cost module delegates to the same CLI. Existing commands and JSON contracts remain available. Use contracts/example-config.json only as a synthetic example; keep actual config, profiles, credentials, audit databases and evidence outside Git.
 
 ## Live access
 
