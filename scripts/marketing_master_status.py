@@ -38,7 +38,8 @@ def require(condition, reason):
 
 
 def validate(master, matrix, master_blob):
-    require(master.get("schema_version") == matrix.get("schema_version") == 1, "SCHEMA_VERSION")
+    require(all(type(doc.get("schema_version")) is int and doc["schema_version"] == 1
+                for doc in (master, matrix)), "SCHEMA_VERSION")
     require(matrix.get("master_register_blob") == master_blob, "MASTER_SOURCE_PIN")
     policy = matrix["policy"]
     require(policy.get("live_read_allowed") is False and
@@ -231,7 +232,7 @@ def main(argv=None):
             result = summary(master, matrix)
         print(json.dumps(result, ensure_ascii=True, sort_keys=True, indent=2))
         return 0
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         # Do not print input content, paths or private runtime configuration.
         print(json.dumps({"status": "BLOCKED_INVALID_OR_UNAVAILABLE_MATRIX",
                           "error_type": type(exc).__name__,

@@ -17,7 +17,7 @@ python -B -m marketing_engine zero-cost maps-search 'Public museum'
 python -B -m marketing_engine zero-cost maps-directions 'Public museum' --origin 'Public station' --travelmode walking
 ```
 
-Only approved public destinations and non-sensitive inputs. The URL parser rejects malformed host labels, ambiguous numeric IP spellings, invalid percent escapes, encoded controls and obvious credential parameters in the query or fragment. Registry metadata is validated fail-closed. These checks are not a DNS or exhaustive secret-detection mechanism. URL builders construct strings and never navigate; hostname syntax is not a DNS or trust check. The classifier grants no provider permission. The audit refuses a different matrix Git blob; CRLF-to-LF normalization is accepted only if the normalized bytes match the original reviewed Git blob exactly. The matrix read is size bounded.
+Only approved public destinations and non-sensitive inputs. The URL parser rejects malformed host labels, ambiguous numeric IP spellings, invalid percent escapes, encoded controls and obvious credential parameters in the query or fragment. The v1 register must contain all 40 action records; invalid schema, action and cost classifications fail closed. Unknown action identifiers are not echoed. These checks are not a DNS or exhaustive secret-detection mechanism. URL builders construct strings and never navigate; hostname syntax is not a DNS or trust check. The classifier grants no provider permission. The audit refuses a different matrix Git blob; CRLF-to-LF normalization is accepted only if the normalized bytes match the original reviewed Git blob exactly. The matrix read is size bounded.
 
 ## Release gates
 

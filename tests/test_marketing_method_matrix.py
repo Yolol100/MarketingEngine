@@ -4,6 +4,7 @@ import copy
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 from scripts import marketing_master_status as status
 
@@ -100,6 +101,25 @@ class MarketingMethodMatrixTests(unittest.TestCase):
                     self.assertIn("ads.enable", result["routes"])
                     self.assertIn("ads.pause", result["routes"])
                     self.assertIn("ads.remove", result["routes"])
+
+    def test_invalid_nested_matrix_is_redacted(self):
+        for invalid_policy in (None, [], "PRIVATE_INPUT"):
+            matrix = copy.deepcopy(self.matrix)
+            matrix["policy"] = invalid_policy
+            with self.subTest(policy=type(invalid_policy).__name__), \
+                 patch.object(status, "load_json", side_effect=[(self.master, self.blob), (matrix, "unused")]), \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(status.main(["--summary"]), 2)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result["status"], "BLOCKED_INVALID_OR_UNAVAILABLE_MATRIX")
+                self.assertFalse(result["live_read_allowed"])
+                self.assertNotIn("PRIVATE_INPUT", output.getvalue())
+
+    def test_boolean_schema_version_is_invalid(self):
+        matrix = copy.deepcopy(self.matrix)
+        matrix["schema_version"] = True
+        with self.assertRaisesRegex(ValueError, "SCHEMA_VERSION"):
+            status.validate(self.master, matrix, self.blob)
 
     def test_json_duplicate_keys_rejected(self):
         with self.assertRaisesRegex(ValueError, "DUPLICATE_JSON_KEY"):
