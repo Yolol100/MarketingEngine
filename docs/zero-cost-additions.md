@@ -5,14 +5,16 @@ The contract adds 40 explicit action records; three local URL builders, 37 block
 
 ## Run offline
 
+Use `python -m marketing_engine zero-cost` for the compact overview. `zero-cost --help` lists all actions. The previous module entry point remains a compatibility alias.
+
 ```sh
 python -B -m unittest discover -s tests -p test_zero_cost_additions.py -v
-python -B -m marketing_engine.zero_cost_additions registry
-python -B -m marketing_engine.zero_cost_additions audit contracts/marketing-method-matrix.v1.json
-python -B -m marketing_engine.zero_cost_additions classify workspace.mcp.gmail.create_draft
-python -B -m marketing_engine.zero_cost_additions utm https://example.com/ --source newsletter --medium email --campaign winter-2026
-python -B -m marketing_engine.zero_cost_additions maps-search 'Public museum'
-python -B -m marketing_engine.zero_cost_additions maps-directions 'Public museum' --origin 'Public station' --travelmode walking
+python -B -m marketing_engine zero-cost registry
+python -B -m marketing_engine zero-cost audit contracts/marketing-method-matrix.v1.json
+python -B -m marketing_engine zero-cost classify workspace.mcp.gmail.create_draft
+python -B -m marketing_engine zero-cost utm https://example.com/ --source newsletter --medium email --campaign winter-2026
+python -B -m marketing_engine zero-cost maps-search 'Public museum'
+python -B -m marketing_engine zero-cost maps-directions 'Public museum' --origin 'Public station' --travelmode walking
 ```
 
 Only approved public destinations and non-sensitive inputs. The URL parser rejects malformed host labels, ambiguous numeric IP spellings, invalid percent escapes, encoded controls and obvious credential parameters in the query or fragment. Registry metadata is validated fail-closed. These checks are not a DNS or exhaustive secret-detection mechanism. URL builders construct strings and never navigate; hostname syntax is not a DNS or trust check. The classifier grants no provider permission. The audit refuses a different matrix Git blob; CRLF-to-LF normalization is accepted only if the normalized bytes match the original reviewed Git blob exactly. The matrix read is size bounded.
@@ -25,7 +27,7 @@ Only approved public destinations and non-sensitive inputs. The URL parser rejec
 - For each external action verify exact supported method, target identity, role, least scope, billing status, quota, cost, privacy, approval, tests, readback and rollback before provider release. People API, Developer Knowledge MCP, Trends Alpha and Forms watches require separate cost and entitlement checks.
 - No customer data, credentials or private runtime receipts in Git. Integration tests and actual provider acceptance are separate from the candidate's offline tests.
 
-Sources: the contract records per-action official reference URLs. docs/base-matrix-audit.json records the public committed matrix's static coverage only.
+Sources: the contract records per-action official reference URLs. The pinned matrix audit now computes counts from the actual source, using the same expansion logic as the master status script. The former static summary is retained in [Git history](https://github.com/Yolol100/MarketingEngine/blob/8543cdbb3d8d85f489dd121679f0332779956cb6/docs/base-matrix-audit.json), not maintained as a second source of truth. Registry and matrix parsing share a bounded, duplicate-key rejecting JSON reader; CLI errors do not echo input or private paths.
 
 ## Review boundary
 

@@ -1,31 +1,43 @@
 """Offline-only candidate additions; no provider transport or permission grants."""
-import argparse
-import hashlib
 import ipaddress
-import json
 import re
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
+from .core import Blocked
+from .matrix_support import expand_candidate, load_json
+
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / 'contracts' / 'zero-cost-additions.v1.json'
+MATRIX = ROOT / 'contracts' / 'marketing-method-matrix.v1.json'
 BASE_BLOB = '4220df9aaa6e47fb1435c33d029771771901ab73'
 LOCAL_ACTIONS = frozenset({'local.utm.build', 'local.maps.search_url', 'local.maps.directions_url'})
 UTM_KEYS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_source_platform', 'utm_content', 'utm_term')
 
 
 def load_registry():
-    data = json.loads(REGISTRY.read_text(encoding='utf-8'))
-    if (data.get('schema_version') != 1 or data.get('candidate_only') is not True
-            or data.get('live_read_allowed') is not False or data.get('live_write_allowed') is not False
+    data, _ = load_json(REGISTRY)
+    if (type(data.get('schema_version')) is not int or data['schema_version'] != 1
+            or data.get('candidate_only') is not True
+            or data.get('base_matrix_git_blob') != BASE_BLOB
+            or data.get('live_read_allowed') is not False
+            or data.get('live_write_allowed') is not False
             or data.get('provider_access') != 'NOT_RUN'):
         raise ValueError('Unsafe registry metadata')
     policy = data['policy']
-    for key, value in {'billing': 'DO_NOT_ENABLE', 'unknown_cost': 'BLOCK',
-                       'scaled_tier': 'BLOCK', 'ads_spend': 'BLOCK',
-                       'quota_exhausted': 'STOP_ROUTE_NO_PAID_FALLBACK'}.items():
-        if policy.get(key) != value:
-            raise ValueError('Unsafe registry policy')
+    expected_policy = {
+        'billing': 'DO_NOT_ENABLE', 'unknown_cost': 'BLOCK', 'scaled_tier': 'BLOCK',
+        'ads_spend': 'BLOCK', 'quota_exhausted': 'STOP_ROUTE_NO_PAID_FALLBACK',
+        'bigquery': 'EXCLUDED_EXISTING_POLICY', 'kms_hsm': 'EXCLUDED_EXISTING_POLICY',
+        'maps_paid_api': 'EXCLUDED_EXISTING_POLICY', 'gemini_paid_or_unknown': 'BLOCK',
+        'workspace_mcp_standard_max_requests_per_project_product_day': 5000,
+        'workspace_mcp_quota_is_ceiling_not_actual_project_quota': True,
+        'workspace_mcp_standard_product_scope': [
+            'gmail', 'drive', 'docs', 'sheets', 'slides', 'calendar', 'chat', 'tasks'],
+    }
+    if any(type(policy.get(k)) is not type(v) or policy[k] != v
+           for k, v in expected_policy.items()):
+        raise ValueError('Unsafe registry policy')
     ids = set()
     for record in data['actions']:
         ident = record['id']
@@ -33,13 +45,17 @@ def load_registry():
             raise ValueError('Invalid or duplicate action ID')
         ids.add(ident)
         local = ident in LOCAL_ACTIONS
-        if (record.get('authorization') != 'NO_PROVIDER_GRANT'
-                or record.get('provider_acceptance') != 'NOT_RUN'
-                or record.get('release_state') != ('LOCAL_ONLY' if local else 'BLOCKED')
-                or (local and (record.get('action_class') != 'local'
-                               or record.get('cost_class') != 'ZERO_LOCAL'
-                               or record.get('implementation') != 'OFFLINE_IMPLEMENTED'
-                               or record.get('cost_actual') != 'ZERO_LOCAL_COMPUTATION'))):
+        expected = {
+            'authorization': 'NO_PROVIDER_GRANT', 'provider_acceptance': 'NOT_RUN',
+            'release_state': 'LOCAL_ONLY' if local else 'BLOCKED',
+            'implementation': 'OFFLINE_IMPLEMENTED' if local else 'CANDIDATE_ONLY',
+            'cost_actual': 'ZERO_LOCAL_COMPUTATION' if local else 'NOT_VERIFIED_FOR_PROJECT',
+            'quota_actual': 'NOT_APPLICABLE' if local else 'NOT_VERIFIED',
+            'exact_scope': 'NOT_APPLICABLE' if local else 'VERIFY_PER_ACTION',
+        }
+        if (any(record.get(k) != v for k, v in expected.items())
+                or (local != (record.get('action_class') == 'local'))
+                or (local != (record.get('cost_class') == 'ZERO_LOCAL'))):
             raise ValueError('Unsafe action metadata')
     if not LOCAL_ACTIONS.issubset(ids):
         raise ValueError('Local actions missing')
@@ -126,57 +142,78 @@ def classify(action_id):
 
 
 def audit_matrix(path):
-    with Path(path).open('rb') as source:
-        raw = source.read(2_000_001)
-    if len(raw) > 2_000_000:
-        raise ValueError('Matrix exceeds size limit')
-    def git_blob(value):
-        return hashlib.sha1(f'blob {len(value)}\0'.encode('ascii') + value).hexdigest()
-    blob = git_blob(raw)
-    # A Windows checkout may contain CRLF. Only accept normalization if the
-    # resulting bytes match the original reviewed Git blob exactly.
-    if blob != BASE_BLOB and b'\r\n' in raw:
-        normalized = raw.replace(b'\r\n', b'\n')
-        if git_blob(normalized) == BASE_BLOB:
-            raw, blob = normalized, BASE_BLOB
-    if blob != BASE_BLOB:
-        raise ValueError('Matrix differs from reviewed Git blob; do not apply automatically')
-    matrix = json.loads(raw)
-    counts, ids = {}, set()
-    for route_id, route in sorted(matrix['routes'].items()):
-        for idx, label in enumerate(route['method_or_ui'], 1):
-            match = re.fullmatch(r'([A-Za-z0-9_.]+\.)([a-z_]+(?:/[a-z_]+)+)', label)
-            methods = [match[1] + verb for verb in match[2].split('/')] if match else [label]
-            for subidx, _ in enumerate(methods, 1):
-                ident = f'{route_id}:{idx}:{subidx}'
-                if ident in ids:
-                    raise ValueError('Duplicate candidate')
-                ids.add(ident)
-                cost = route['cost_class']
-                counts[cost] = counts.get(cost, 0) + 1
-    return {'matrix_blob': blob, 'requirements': len(matrix['requirements']), 'routes': len(matrix['routes']),
-            'method_candidates': len(ids), 'cost_labels_not_grants': counts,
-            'provider_access': 'NOT_RUN', 'live_read_allowed': False, 'live_write_allowed': False}
+    matrix, blob = load_json(path, expected_blob=BASE_BLOB)
+    counts = {}
+    for route in matrix['routes'].values():
+        cost = route['cost_class']
+        count = sum(len(expand_candidate(label)) for label in route['method_or_ui'])
+        counts[cost] = counts.get(cost, 0) + count
+    return {'matrix_blob': blob, 'requirements': len(matrix['requirements']),
+            'routes': len(matrix['routes']), 'method_candidates': sum(counts.values()),
+            'cost_labels_not_grants': counts, 'provider_access': 'NOT_RUN',
+            'live_read_allowed': False, 'live_write_allowed': False}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest='action', required=True)
+def summary():
+    registry = load_registry()
+    audit = audit_matrix(MATRIX)
+    local = sum(row['release_state'] == 'LOCAL_ONLY' for row in registry['actions'])
+    return {**audit, 'status': 'OFFLINE_ZERO_COST_OVERVIEW',
+            'supplement_actions': len(registry['actions']), 'local_actions': local,
+            'blocked_external_actions': len(registry['actions']) - local,
+            'production': 'BLOCKED', 'billing': registry['policy']['billing'],
+            'api_requests': 0, 'extra_cost_eur': 0}
+
+
+def add_arguments(parser):
+    """One argument definition shared by the CLI and legacy module entry."""
+    sub = parser.add_subparsers(dest='action')
+    sub.add_parser('summary')
     sub.add_parser('registry')
-    status = sub.add_parser('classify'); status.add_argument('action_id')
-    audit = sub.add_parser('audit'); audit.add_argument('matrix')
-    utm = sub.add_parser('utm'); utm.add_argument('url'); utm.add_argument('--source', required=True); utm.add_argument('--medium', required=True); utm.add_argument('--campaign', required=True)
-    maps = sub.add_parser('maps-search'); maps.add_argument('query')
-    directions = sub.add_parser('maps-directions'); directions.add_argument('destination'); directions.add_argument('--origin'); directions.add_argument('--travelmode')
-    args = parser.parse_args()
-    if args.action == 'registry': result = load_registry()
-    elif args.action == 'classify': result = classify(args.action_id)
-    elif args.action == 'audit': result = audit_matrix(args.matrix)
-    elif args.action == 'utm': result = {'url': utm_url(args.url, utm_source=args.source, utm_medium=args.medium, utm_campaign=args.campaign), **classify('local.utm.build')}
-    elif args.action == 'maps-search': result = {'url': maps_url('search', query=args.query), **classify('local.maps.search_url')}
-    else: result = {'url': maps_url('directions', **{k: getattr(args, k) for k in ('destination', 'origin', 'travelmode') if getattr(args, k) is not None}), **classify('local.maps.directions_url')}
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    sub.add_parser('classify').add_argument('action_id')
+    sub.add_parser('audit').add_argument('matrix', nargs='?', default=MATRIX)
+    utm = sub.add_parser('utm')
+    utm.add_argument('url')
+    for key in UTM_KEYS:
+        utm.add_argument('--' + key.removeprefix('utm_').replace('_', '-'),
+                         dest=key, required=key in UTM_KEYS[:3])
+    sub.add_parser('maps-search').add_argument('query')
+    directions = sub.add_parser('maps-directions')
+    directions.add_argument('destination')
+    directions.add_argument('--origin')
+    directions.add_argument('--travelmode')
+
+
+def run_action(args):
+    try:
+        if args.action in (None, 'summary'):
+            return summary()
+        if args.action == 'registry':
+            return load_registry()
+        if args.action == 'classify':
+            return classify(args.action_id)
+        if args.action == 'audit':
+            return audit_matrix(args.matrix)
+        if args.action == 'utm':
+            tags = {k: getattr(args, k) for k in UTM_KEYS if getattr(args, k) is not None}
+            return {'url': utm_url(args.url, **tags), **classify('local.utm.build')}
+        if args.action == 'maps-search':
+            return {'url': maps_url('search', query=args.query), **classify('local.maps.search_url')}
+        if args.action == 'maps-directions':
+            params = {k: getattr(args, k) for k in ('destination', 'origin', 'travelmode')
+                      if getattr(args, k) is not None}
+            return {'url': maps_url('directions', **params), **classify('local.maps.directions_url')}
+        raise ValueError('Unknown action')
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise Blocked('ZERO_COST_INVALID_OR_UNAVAILABLE') from None
+
+
+def main(argv=None):
+    """Keep the old entry point; delegate parsing and redacted errors to me-cli."""
+    import sys
+    from .cli import main as cli_main
+    return cli_main(['zero-cost', *(sys.argv[1:] if argv is None else argv)])
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
