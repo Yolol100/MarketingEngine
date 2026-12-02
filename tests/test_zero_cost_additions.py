@@ -2,6 +2,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from marketing_engine import zero_cost_additions as z
 from marketing_engine import cli
+from marketing_engine.core import ROOT
 from scripts import marketing_master_status as status
 
 
@@ -185,6 +187,51 @@ class ZeroCostAdditionsTests(unittest.TestCase):
                 z.REGISTRY.write_text(json.dumps(changed), encoding='utf-8')
                 with self.subTest(edit=edits.index(edit)), self.assertRaises(ValueError):
                     z.load_registry()
+
+    def test_registry_pin_rejects_valid_shape_substitution(self):
+        data = z.load_registry()
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/"registry.json"
+            original = z.REGISTRY.read_bytes()
+            with patch.object(z, 'REGISTRY', p):
+                p.write_bytes(original.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+                self.assertEqual(len(z.load_registry()["actions"]), 40)
+                data["actions"][0]["id"] = "workspace.mcp.unknown.substitution"
+                p.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Registry differs"):
+                    z.load_registry()
+
+    def test_matrix_read_rejects_unreviewed_checkout_paths_and_nonregular_inputs(self):
+        with self.assertRaisesRegex(ValueError, "PRIVATE_PATH_IN_CHECKOUT"):
+            status.load_json(ROOT / "README.md")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / "matrix.json"
+            source.write_bytes(b"{}")
+            alias = root / "alias.json"
+            try:
+                os.link(source, alias)
+            except OSError:
+                self.skipTest("hardlink unavailable")
+            with self.assertRaises(ValueError):
+                status.load_json(alias)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFO fixture")
+    def test_matrix_fifo_rejected_before_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/"matrix.json"
+            os.mkfifo(p)
+            with patch("marketing_engine.local_exports.os.open") as opened:
+                with self.assertRaises(ValueError):
+                    status.load_json(p)
+                opened.assert_not_called()
+
+    def test_zero_cost_capability_discovery(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["capabilities"]), 0)
+        self.assertIn("zero-cost", json.loads(out.getvalue())["offline_tools"])
+        with self.assertRaises(ValueError):
+            z.utm_url("https://example.com:", utm_source="x", utm_medium="y", utm_campaign="z")
 
     def test_unknown_action_id_not_echoed(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:

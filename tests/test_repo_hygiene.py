@@ -4,6 +4,8 @@ import collections
 import hashlib
 import json
 import re
+import stat
+import subprocess
 import unittest
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -13,10 +15,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RepositoryHygieneReview(unittest.TestCase):
     def test_source_inventory(self):
-        paths = sorted(p for parent in ("marketing_engine", "scripts", "tests", "docs", "contracts")
-                       for p in (ROOT / parent).rglob("*")
-                       if p.is_file() and p.suffix in (".py", ".md", ".json", ".ps1"))
-        paths += [ROOT / "README.md", ROOT / "pyproject.toml"]
+        if not (ROOT / ".git").exists():
+            self.skipTest("Tracked-source hygiene requires a Git checkout")
+        # Never enumerate or parse untracked local runtime or customer files.
+        listed = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, timeout=10)
+        self.assertEqual(listed.returncode, 0, "Git source inventory failed")
+        self.assertTrue(bool(listed.stdout), "Empty Git source inventory")
+        ignored = subprocess.run(
+            ["git", "-C", str(ROOT), "check-ignore", "--no-index", "-z", "--stdin"],
+            input=listed.stdout, capture_output=True, timeout=10)
+        self.assertIn(ignored.returncode, (0, 1), "Git ignore validation failed")
+        # Do not echo names of accidentally tracked private/generated files.
+        self.assertFalse(bool(ignored.stdout), "Ignored runtime or generated paths are tracked")
+        paths = sorted(ROOT / name for name in listed.stdout.decode("utf-8").split("\0") if name)
         hashes = collections.defaultdict(list)
         repeated = collections.defaultdict(list)
         unused = []
@@ -29,6 +41,12 @@ class RepositoryHygieneReview(unittest.TestCase):
         json_count = 0
         for path in paths:
             rel = path.relative_to(ROOT).as_posix()
+            info = path.lstat()
+            self.assertTrue(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                            and not getattr(info, "st_file_attributes", 0) & 0x400
+                            and path.resolve(strict=True) == path,
+                            "Unsafe tracked source path")
+            self.assertLessEqual(info.st_size, 2_000_000, "Tracked source exceeds review limit")
             raw = path.read_bytes()
             hashes[hashlib.sha256(raw).hexdigest()].append(rel)
             text = raw.decode("utf-8-sig")
@@ -94,4 +112,5 @@ class RepositoryHygieneReview(unittest.TestCase):
         self.assertFalse(duplicate_imports)
         self.assertFalse(missing_links)
         self.assertFalse(result["duplicate_files"])
+        self.assertFalse(result["duplicate_function_bodies"])
         self.assertFalse(unused, "Review unused imports; declare intentional reexports explicitly.")

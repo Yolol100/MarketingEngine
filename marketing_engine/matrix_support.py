@@ -5,11 +5,24 @@ and only normalize CRLF when the reviewed Git identity still matches.
 """
 import hashlib
 import re
-from pathlib import Path
-
-from .core import Blocked, bounded_json_loads, unique_pairs
+from .core import ROOT, Blocked, _local_path, private_path, bounded_json_loads, unique_pairs
+from .local_exports import _read_snapshot
 
 MAX_JSON_BYTES = 2_000_000
+CONTRACTS = ROOT / "contracts"
+_REVIEWED_PATHS = frozenset({
+    CONTRACTS,
+    CONTRACTS / "marketing-master-register.v1.json",
+    CONTRACTS / "marketing-method-matrix.v1.json",
+    CONTRACTS / "zero-cost-additions.v1.json",
+})
+
+
+def _contract_path(path):
+    resolved = _local_path(path)
+    # This narrow exception is only for the public checked-in contract sources.
+    # All other inputs must pass the ordinary private-path boundary.
+    return resolved if resolved in _REVIEWED_PATHS else private_path(resolved)
 
 
 def git_blob(raw):
@@ -25,10 +38,17 @@ def unique_object(pairs):
 
 
 def load_json(path, *, expected_blob=None):
-    with Path(path).open("rb") as source:
-        raw = source.read(MAX_JSON_BYTES + 1)
-    if len(raw) > MAX_JSON_BYTES:
-        raise ValueError("Matrix or registry exceeds size limit")
+    try:
+        resolved = _contract_path(path)
+        raw = _read_snapshot(
+            resolved, MAX_JSON_BYTES, resolver=_contract_path,
+            unsafe_code="Matrix or registry exceeds size limit or is not a safe regular file",
+            changed_code="Matrix or registry changed during read",
+        )
+    except Blocked as exc:
+        raise ValueError(str(exc)) from None
+    except OSError:
+        raise ValueError("Matrix or registry unavailable") from None
     if expected_blob is None:
         raw = raw.replace(b"\r\n", b"\n")
     elif git_blob(raw) != expected_blob:
