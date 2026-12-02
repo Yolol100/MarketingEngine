@@ -8,10 +8,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from marketing_engine.core import Blocked
+from marketing_engine.core import Blocked, load_config, read_private_input, MAX_CONFIG
 from marketing_engine.export_check import _read_json, _read_bound
 from marketing_engine.local_exports import _read_snapshot, _READ_FLAGS
 from marketing_engine.local_validation import _audit_bytes
+from marketing_engine.preflight import read_private_bytes, read_private_json
+from marketing_engine.measurement import load_trace, MAX_TRACE_BYTES
 from marketing_engine.final_routes import load_json as load_final_json
 from marketing_engine.gtm_compare import _read as read_gtm
 from marketing_engine.evidence_review import review as review_evidence
@@ -109,6 +111,54 @@ class SharedReportInputTests(unittest.TestCase):
                     _audit_bytes(db)
                 read.assert_not_called()
             sidecar.unlink()
+
+    def test_private_inputs_reuse_bound_snapshot(self):
+        path = self.root / "clients.json"
+        raw = b'{"schema_version":1,"live_reads_enabled":false,"clients":{"test":{"ga4_property_id":"123"}}}'
+        path.write_bytes(raw)
+        self.assertEqual(load_config(path)[0], path.resolve())
+        self.assertEqual(read_private_bytes(path), raw)
+        self.assertEqual(read_private_json(path), load_config(path)[1])
+        self.assertEqual(load_trace(path), load_config(path)[1])
+        with patch("marketing_engine.local_exports._same_open_file", return_value=False):
+            for reader, code in ((load_config, "INVALID_CONFIG_FILE"),
+                                 (read_private_bytes, "PRIVATE_INPUT_INVALID"),
+                                 (load_trace, "INVALID_MEASUREMENT_TRACE")):
+                with self.subTest(reader=reader.__name__), self.assertRaisesRegex(Blocked, "^"+code+"$"):
+                    reader(path)
+
+    def test_private_inputs_reject_hardlinks(self):
+        source = self.root / "source.json"
+        source.write_bytes(b"{}")
+        alias = self.root / "alias.json"
+        try:
+            os.link(source, alias)
+        except OSError:
+            self.skipTest("hardlink unavailable")
+        for reader, code in ((load_config, "INVALID_CONFIG_FILE"),
+                             (read_private_bytes, "PRIVATE_INPUT_INVALID"),
+                             (load_trace, "INVALID_MEASUREMENT_TRACE")):
+            with self.subTest(reader=reader.__name__), self.assertRaisesRegex(Blocked, "^"+code+"$"):
+                reader(alias)
+
+    def test_private_input_limits_and_empty_errors(self):
+        path = self.root / "input.json"
+        path.write_bytes(b"{}")
+        self.assertEqual(read_private_input(path, 2, "LIMIT")[1], b"{}")
+        for limit in (-1, 0, True, 1):
+            with self.subTest(limit=limit), self.assertRaisesRegex(Blocked, "^LIMIT$"):
+                read_private_input(path, limit, "LIMIT")
+        for reader, limit, code in ((load_config, MAX_CONFIG, "INVALID_CONFIG_FILE"),
+                                    (load_trace, MAX_TRACE_BYTES, "INVALID_MEASUREMENT_TRACE")):
+            path.write_bytes(b" " * (limit + 1))
+            with self.assertRaisesRegex(Blocked, "^"+code+"$"):
+                reader(path)
+        path.write_bytes(b"")
+        for reader, code in ((load_config, "INVALID_CONFIG_JSON"),
+                             (read_private_bytes, "PRIVATE_INPUT_INVALID"),
+                             (load_trace, "INVALID_MEASUREMENT_TRACE")):
+            with self.assertRaisesRegex(Blocked, "^"+code+"$"):
+                reader(path)
 
     def test_recorded_page_binding_and_count(self):
         pages=[{"request_sha256":"0","response":{"rows":[1]}},

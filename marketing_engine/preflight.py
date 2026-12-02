@@ -2,7 +2,7 @@
 import re
 from urllib.parse import urlsplit
 
-from .core import Blocked, OPERATIONS, private_path, bounded_json_loads
+from .core import Blocked, OPERATIONS, read_private_input, bounded_json_loads
 
 AUTH = {
     "cloud": ("oauth", "https://www.googleapis.com/auth/cloud-platform.read-only", ("cloudresourcemanager.googleapis.com",)),
@@ -25,12 +25,8 @@ MAX_INPUT = 128 * 1024
 
 
 def read_private_bytes(path, limit=MAX_INPUT):
-    p = private_path(path)
-    if not p.is_file() or p.stat().st_size > limit:
-        raise Blocked("PRIVATE_INPUT_INVALID")
-    with p.open("rb") as f:
-        data = f.read(limit + 1)
-    if not data or len(data) > limit:
+    _, data = read_private_input(path, limit, "PRIVATE_INPUT_INVALID")
+    if not data:
         raise Blocked("PRIVATE_INPUT_INVALID")
     return data
 

@@ -188,14 +188,23 @@ def valid_field(key, val):
         raise Blocked("INVALID_TARGET")
 
 
-def load_config(path):
+def read_private_input(path, limit, invalid_code):
+    """Use the existing bound snapshot reader for private inputs, not export filters."""
+    # Deferred import avoids a core/local_exports import cycle.
+    from .local_exports import _read_snapshot
+
+    if type(limit) is not int or limit <= 0:
+        raise Blocked(invalid_code)
     path = private_path(path)
-    if not path.is_file() or path.stat().st_size > MAX_CONFIG:
-        raise Blocked("INVALID_CONFIG_FILE")
-    with path.open("rb") as f:
-        raw = f.read(MAX_CONFIG + 1)
-    if len(raw) > MAX_CONFIG:
-        raise Blocked("INVALID_CONFIG_FILE")
+    try:
+        raw = _read_snapshot(path, limit, unsafe_code=invalid_code, changed_code=invalid_code)
+    except OSError:
+        raise Blocked(invalid_code) from None
+    return path, raw
+
+
+def load_config(path):
+    path, raw = read_private_input(path, MAX_CONFIG, "INVALID_CONFIG_FILE")
     try:
         cfg = bounded_json_loads(raw)
     except (ValueError, UnicodeError, RecursionError):

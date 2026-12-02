@@ -4,7 +4,7 @@ This is an evidence helper for the existing QA owner, not a second QA scorer.
 It accepts counts and consent states, never HTML, free text, IDs or raw payloads.
 An input file is not proof of its origin; all reviews are explicitly unverified.
 """
-from .core import Blocked, private_path, bounded_json_loads
+from .core import Blocked, read_private_input, bounded_json_loads
 
 SIGNALS = ("ad_storage", "analytics_storage", "ad_user_data", "ad_personalization")
 CASES = ("initial", "reject", "accept", "revoke", "lead_error", "lead_success",
@@ -17,13 +17,7 @@ MAX_TRACE_BYTES = 64 * 1024
 
 
 def load_trace(path):
-    path = private_path(path)
-    if not path.is_file() or path.stat().st_size > MAX_TRACE_BYTES:
-        raise Blocked("INVALID_MEASUREMENT_TRACE")
-    with path.open("rb") as f:
-        raw = f.read(MAX_TRACE_BYTES + 1)
-    if len(raw) > MAX_TRACE_BYTES:
-        raise Blocked("INVALID_MEASUREMENT_TRACE")
+    _, raw = read_private_input(path, MAX_TRACE_BYTES, "INVALID_MEASUREMENT_TRACE")
     try:
         return bounded_json_loads(raw)
     except (ValueError, UnicodeError, RecursionError):
