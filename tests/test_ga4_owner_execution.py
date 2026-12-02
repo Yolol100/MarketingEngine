@@ -160,7 +160,7 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
     def execute(self, scenario=None, expected=None):
         ctx, evidence, accept = fixture()
         calls, queries, identity_calls = [], [], []
-        drift = {"context": False, "runtime": False}
+        drift = {"context": False, "runtime": False, "acceptance": False}
         # Controlled clock, never touch the OS clock or real provider.
         clock = [accept["issued_at"]]
         deadline = accept["issued_at"]+30 if scenario and scenario.startswith("expire_") else accept["expires_at"]
@@ -187,6 +187,7 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
                 queries.append(q)
                 if scenario == "stop_browser": stop.write_bytes(b"new operator stop")
                 if scenario == "expire_browser": clock[0] = deadline
+                if scenario == "acceptance_browser": drift["acceptance"] = True
                 return True
             def request(opener, req, timeout=30):
                 calls.append(req)
@@ -198,6 +199,7 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
                     self.assertEqual(g.challenge(body["code_verifier"][0]), queries[0]["code_challenge"][0])
                     self.assertFalse((root / p.REPORT_NAME).exists())
                     if scenario == "context_drift": drift["context"] = True
+                    if scenario == "acceptance_token": drift["acceptance"] = True
                     grant = {"access_token": TOKEN, "token_type": "Bearer",
                              "id_token": self.sign(queries[0]["nonce"][0],
                                 wrong_subject=scenario=="wrong_subject",
@@ -216,6 +218,7 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
                 if scenario == "expire_report": clock[0] = deadline
                 if scenario == "report_tamper": (root/p.REPORT_NAME).write_bytes(b"tampered")
                 if scenario == "runtime_drift": drift["runtime"] = True
+                if scenario == "acceptance_report": drift["acceptance"] = True
                 data = copy.deepcopy(REPLY)
                 if scenario == "wrong_timezone": data["metadata"]["timeZone"] = "Asia/Tokyo"
                 return data
@@ -225,9 +228,11 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
                 if req.full_url == g.DISCOVERY:
                     if scenario == "stop_discovery": stop.write_bytes(b"new operator stop")
                     if scenario == "expire_discovery": clock[0] = deadline
+                    if scenario == "acceptance_discovery": drift["acceptance"] = True
                     return {"issuer": "https://accounts.google.com", "authorization_endpoint": g.AUTH_URL,
                             "token_endpoint": g.TOKEN_URL, "jwks_uri": g.JWKS}
                 self.assertEqual(req.full_url, g.JWKS)
+                if scenario == "acceptance_jwks": drift["acceptance"] = True
                 return copy.deepcopy(self.jwks)
             def answer(prompt):
                 if prompt.startswith("Enter AUTHORIZE READ "):
@@ -249,9 +254,17 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
             s.enter_context(patch.object(p, "OWNER_PILOT_LIVE_RELEASED", True))
             for obj, name, value in ((pilot, "owner_terminal_ready", True),
                     (p, "require_launcher", None), (pilot, "profile_root", root),
-                    (x.qa, "detached_commit", COMMIT), (x.qa, "inspect_main", evidence),
-                    (x, "verified_acceptance", (accept, deadline))):
+                    (x.qa, "detached_commit", COMMIT), (x.qa, "inspect_main", evidence)):
                 s.enter_context(patch.object(obj, name, return_value=value))
+            def read_acceptance(*args, **kwargs):
+                # Model a validly signed replacement or withdrawn evidence.
+                # No production key, actual file or provider is used.
+                if drift["acceptance"]:
+                    if scenario == "acceptance_discovery":
+                        raise Blocked("OWNER_ACCEPTANCE_EVIDENCE_CHANGED")
+                    return dict(accept, principal_evidence_sha256="e"*64), deadline
+                return accept, deadline
+            s.enter_context(patch.object(x, "verified_acceptance", side_effect=read_acceptance))
             s.enter_context(patch.object(p, "bound_context", side_effect=read_context))
             s.enter_context(patch.object(p, "runtime_digest", side_effect=lambda _: "d"*64 if drift["runtime"] else RUNTIME))
             s.enter_context(patch.object(g, "CallbackServer", return_value=FixtureServer()))
@@ -311,6 +324,15 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
         for scenario, expected in (("expire_browser", (0,0,1)),
                                    ("expire_discovery", (1,1,1)),
                                    ("expire_report", (2,2,1))):
+            with self.subTest(scenario=scenario):
+                self.assertEqual(self.execute(scenario, Blocked)[1:], expected)
+
+    def test_changed_evidence_blocks_every_following_network_stage(self):
+        for scenario, expected in (("acceptance_browser", (0,0,1)),
+                                   ("acceptance_token", (1,0,1)),
+                                   ("acceptance_discovery", (1,1,1)),
+                                   ("acceptance_jwks", (1,2,1)),
+                                   ("acceptance_report", (2,2,1))):
             with self.subTest(scenario=scenario):
                 self.assertEqual(self.execute(scenario, Blocked)[1:], expected)
 

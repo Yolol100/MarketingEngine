@@ -217,6 +217,13 @@ def _run_stopped(root, commit):
                                ("policy", "scope_sha256", "binding_sha256", "risk_sha256",
                                 "config_sha256", "oauth_document_sha256")),
                            "OWNER_LIVE_CONTEXT_CHANGED")
+                # Between external stages, re-read the signed evidence and
+                # all bound documents, not merely the original lease clock.
+                # Full runtime/commit inspection remains at full checkpoints.
+                accepted, deadline = verified_acceptance(root, ctx, include_deadline=True)
+                owner.need(sha(accepted) == before["acceptance_sha256"]
+                           and deadline == before["acceptance_valid_until"],
+                           "OWNER_LIVE_CONTEXT_CHANGED")
             check_light()
             return ctx
 
@@ -239,7 +246,7 @@ def _run_stopped(root, commit):
         del body, response, code, verifier
         check()
         gate.verify_google_grant(opener, identity, token, client["client_id"], nonce,
-                                 before["subject_sha256"], checkpoint=check_light)
+                                 before["subject_sha256"], checkpoint=check)
         del identity, client, nonce
         ctx = check(full=True)
         plan = ctx["plan"]
