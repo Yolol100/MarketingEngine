@@ -20,7 +20,7 @@ On Windows, this checks the standard current-profile private configuration using
 | See all routes and options | capabilities; command --help |
 | Run technical acceptance | See [Windows acceptance](docs/windows-acceptance.md) and [crypto acceptance](docs/crypto-acceptance.md) |
 
-Start with `python -m marketing_engine zero-cost` for the compact cost and action overview. The full registry is available with `zero-cost registry`. Existing specialist module commands remain supported; the zero-cost module delegates to the same CLI. Existing commands and JSON contracts remain available. Use contracts/example-config.json only as a synthetic example; keep actual config, profiles, credentials, audit databases and evidence outside Git.
+Start with `python -m marketing_engine zero-cost` for the compact cost and action overview. The full registry is available with `zero-cost registry`. Existing specialist module commands remain supported; the zero-cost module delegates to the same CLI. Existing commands and JSON contracts remain available. Use contracts/example-config.json only as a synthetic example; keep actual config, profiles, credentials, audit databases and evidence outside Git. Ignore rules provide defense in depth, not a substitute for that separation. Private configuration, preflight input, measurement traces, exports and audit snapshots use checked regular-file reads. Linux and Windows are CI-tested; platforms without supported file-handle checks fail closed rather than bypass the check.
 
 ## Live access
 

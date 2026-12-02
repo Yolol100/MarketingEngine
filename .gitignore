@@ -1,7 +1,6 @@
 __pycache__/
 *.py[cod]
-.venv/
-.venv-browser/
+.venv*/
 venv/
 *.sqlite*
 *.db
@@ -15,3 +14,27 @@ clients.json
 runtime/
 reports/
 artifacts/
+
+# Generated caches and packaging outputs
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/
+*.log
+*.tmp
+*.bak
+
+# Current-profile runtime artifacts are never source files
+oauth-desktop.json
+ga4-pilot.json
+ga4-owner-pilot-scope.json
+ga4-same-user-risk-acceptance-*.json
+STOP_ALL_READS.flag
+*.pfx
+*.p12
