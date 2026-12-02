@@ -1,0 +1,113 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+from marketing_engine import zero_cost_additions as z
+
+
+class ZeroCostAdditionsTests(unittest.TestCase):
+    def test_registry_and_no_release(self):
+        r = z.load_registry()
+        self.assertEqual(len(r['actions']), 40)
+        self.assertEqual(len({a['id'] for a in r['actions']}), 40)
+        self.assertFalse(r['live_read_allowed'])
+        self.assertFalse(r['live_write_allowed'])
+        self.assertEqual(r['policy']['billing'], 'DO_NOT_ENABLE')
+        self.assertEqual(r['policy']['scaled_tier'], 'BLOCK')
+        self.assertEqual(r['policy']['unknown_cost'], 'BLOCK')
+        self.assertEqual(r['policy']['quota_exhausted'], 'STOP_ROUTE_NO_PAID_FALLBACK')
+        self.assertEqual(r['policy']['workspace_mcp_standard_max_requests_per_project_product_day'], 5000)
+        for a in r['actions']:
+            with self.subTest(action=a['id']):
+                for key in ('method_or_workflow', 'prerequisites', 'exact_scope', 'quota_actual', 'cost_actual', 'rollback', 'test_plan', 'official_references'):
+                    self.assertTrue(a[key])
+                self.assertEqual(a['authorization'], 'NO_PROVIDER_GRANT')
+                self.assertEqual(a['provider_acceptance'], 'NOT_RUN')
+                self.assertTrue(all(url.startswith('https://') for url in a['official_references']))
+                self.assertEqual(a['release_state'], 'LOCAL_ONLY' if a['id'] in z.LOCAL_ACTIONS else 'BLOCKED')
+
+    def test_every_action_fails_closed_for_providers(self):
+        with patch('socket.socket.connect', side_effect=AssertionError('Network forbidden')), patch('socket.getaddrinfo', side_effect=AssertionError('DNS forbidden')):
+            for a in z.load_registry()['actions']:
+                with self.subTest(action=a['id']):
+                    result = z.classify(a['id'])
+                    self.assertFalse(result['live_read_allowed'])
+                    self.assertFalse(result['live_write_allowed'])
+                    self.assertEqual(result['api_requests'], 0)
+                    self.assertEqual(result['extra_cost_eur'], 0)
+                    self.assertEqual(result['status'], 'LOCAL_ONLY' if a['id'] in z.LOCAL_ACTIONS else 'BLOCKED')
+
+    def test_unknown_action(self):
+        self.assertEqual(z.classify('billing.enable')['status'], 'BLOCKED')
+        self.assertEqual(z.classify('unknown')['status'], 'BLOCKED')
+
+    def test_all_utm_fields(self):
+        with patch('socket.socket.connect', side_effect=AssertionError('Network forbidden')), patch('socket.getaddrinfo', side_effect=AssertionError('DNS forbidden')):
+            tags = dict(utm_source='newsletter', utm_medium='email', utm_campaign='winter 2026', utm_content='a+b', utm_id='25', utm_source_platform='manual', utm_term='a/b')
+            result = z.utm_url('https://example.com/page?a=1&x=%2F#section', **tags)
+        p = urlsplit(result)
+        self.assertEqual(p.fragment, 'section')
+        self.assertTrue(p.query.startswith('a=1&x=%2F&'))
+        q = parse_qs(p.query)
+        self.assertEqual({k: q[k][0] for k in tags}, tags)
+
+    def test_utm_rejects_bad_destinations(self):
+        args = dict(utm_source='test', utm_medium='email', utm_campaign='test')
+        for url in ['http://example.com', 'javascript:alert(1)', 'https://user:pass@example.com/', 'https://127.0.0.1/', 'https://local.internal/', 'https://example.com:8443/', 'https://example.com/\r\n', 'https://example.com\\@attacker.example', 'https://example.com/?utm_source=existing', 'https://example.com/?%61ccess_token=secret']:
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                z.utm_url(url, **args)
+
+    def test_utm_rejects_missing_or_extra_values(self):
+        for tags in [dict(utm_source='x', utm_medium='y'), dict(utm_source='x', utm_medium='', utm_campaign='z'), dict(utm_source='x', utm_medium='y', utm_campaign='z', bad='q')]:
+            with self.subTest(tags=tags), self.assertRaises(ValueError):
+                z.utm_url('https://example.com/', **tags)
+
+    def test_maps_search(self):
+        with patch('socket.socket.connect', side_effect=AssertionError('Network forbidden')), patch('socket.getaddrinfo', side_effect=AssertionError('DNS forbidden')):
+            p = urlsplit(z.maps_url('search', query='Museum & park'))
+        self.assertEqual(p.netloc, 'www.google.com')
+        self.assertEqual(p.path, '/maps/search/')
+        self.assertEqual(parse_qs(p.query), {'api': ['1'], 'query': ['Museum & park']})
+
+    def test_maps_directions(self):
+        with patch('socket.socket.connect', side_effect=AssertionError('Network forbidden')), patch('socket.getaddrinfo', side_effect=AssertionError('DNS forbidden')):
+            p = urlsplit(z.maps_url('directions', origin='Public station', destination='Public museum', travelmode='walking'))
+        self.assertEqual(p.path, '/maps/dir/')
+        self.assertEqual(parse_qs(p.query), {'api': ['1'], 'origin': ['Public station'], 'destination': ['Public museum'], 'travelmode': ['walking']})
+
+    def test_maps_bad_inputs(self):
+        for action, args in [('search', {'query': ''}), ('search', {'query': 'x', 'key': 'fake'}), ('directions', {'origin': 'x'}), ('directions', {'destination': 'x', 'travelmode': 'flight'}), ('unknown', {'query': 'x'})]:
+            with self.subTest(action=action, args=args), self.assertRaises(ValueError):
+                z.maps_url(action, **args)
+
+    def test_pinned_audit_rejects_changed_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/'matrix.json'
+            p.write_text('{}', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'differs'):
+                z.audit_matrix(p)
+
+    def test_audit_expansion_fixture(self):
+        data = {'requirements': [1], 'routes': {'route.a': {'method_or_ui': ['foo.get/list', 'native UI'], 'cost_class': 'UNKNOWN'}}}
+        raw = json.dumps(data).encode()
+        fixture_blob = hashlib.sha1(f'blob {len(raw)}\0'.encode() + raw).hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/'matrix.json'; p.write_bytes(raw)
+            with patch.object(z, 'BASE_BLOB', fixture_blob):
+                out = z.audit_matrix(p)
+        self.assertEqual(out['method_candidates'], 3)
+        self.assertEqual(out['cost_labels_not_grants'], {'UNKNOWN':3})
+        self.assertFalse(out['live_read_allowed'])
+
+    def test_base_audit_counts(self):
+        evidence = json.loads((z.ROOT/'docs'/'base-matrix-audit.json').read_text())
+        self.assertEqual(evidence['matrix_git_blob'], z.BASE_BLOB)
+        self.assertEqual(sum(evidence['counts_by_cost_label'].values()), 324)
+        self.assertEqual(evidence['provider_accepted_route_groups'], 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
