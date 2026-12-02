@@ -13,14 +13,13 @@ from pathlib import Path
 import re
 import secrets
 import ssl
-import stat
 import struct
 import sys
 import time
 
 from . import current_profile_ga4 as pilot, ga4_owner_release as qa
 from . import ga4_release_guard as gate, provider_validation, transport
-from .core import Blocked, ROOT, bounded_json_loads, load_config, private_path, sha, stop_requested
+from .core import Blocked, ROOT, bounded_json_loads, load_config, private_path, read_private_input, sha, stop_requested
 
 BINDING_NAME = "ga4-owner-pilot-scope.json"
 REPORT_NAME = "ga4-pilot.report-started"
@@ -35,14 +34,11 @@ def need(condition, code):
 
 
 def private_document(root, name):
-    p = private_path(Path(root) / name)
-    info = p.lstat()
-    need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 65536,
-         "OWNER_PRIVATE_DOCUMENT_INVALID")
-    with p.open("rb") as f:
-        raw = f.read(65537)
-    need(len(raw) == info.st_size, "OWNER_PRIVATE_DOCUMENT_CHANGED")
-    data = bounded_json_loads(raw)
+    _, raw = read_private_input(Path(root) / name, 65536, "OWNER_PRIVATE_DOCUMENT_INVALID")
+    try:
+        data = bounded_json_loads(raw)
+    except (ValueError, UnicodeError, RecursionError):
+        raise Blocked("OWNER_PRIVATE_DOCUMENT_INVALID") from None
     need(type(data) is dict, "OWNER_PRIVATE_DOCUMENT_INVALID")
     return data, hashlib.sha256(raw).hexdigest()
 
@@ -132,6 +128,31 @@ def absent(root, name):
     return False
 
 
+def registry_scope_status(cfg, policy):
+    """Report mapping consistency without changing the configured registry."""
+    need(type(cfg) is dict and type(policy) is dict, "OWNER_PILOT_REGISTRY_INVALID")
+    clients = cfg.get("clients")
+    client, prop = policy.get("client"), policy.get("property_id")
+    need(type(clients) is dict and isinstance(client, str)
+         and isinstance(prop, str) and re.fullmatch(r"[1-9][0-9]{0,19}", prop),
+         "OWNER_PILOT_REGISTRY_INVALID")
+    for alias, mapping in clients.items():
+        need(type(mapping) is dict, "OWNER_PILOT_REGISTRY_INVALID")
+        target = mapping.get("ga4_property_id")
+        if target is not None:
+            need(isinstance(target, str) and re.fullmatch(r"[0-9]{1,20}", target),
+                 "OWNER_PILOT_REGISTRY_INVALID")
+            if alias != client:
+                need(target.lstrip("0") != prop, "OWNER_PILOT_REGISTRY_CROSS_CLIENT")
+    if client not in clients:
+        return "SEPARATE_PILOT_ONLY"
+    target = clients[client].get("ga4_property_id")
+    if target is None:
+        return "REGISTRY_GA4_NOT_CONFIGURED"
+    need(target == prop, "OWNER_PILOT_REGISTRY_TARGET_MISMATCH")
+    return "REGISTRY_TARGET_MATCHED"
+
+
 def bound_context(root):
     """Read and bind private inputs; no stop transition or network call."""
     root = private_path(root)
@@ -142,13 +163,15 @@ def bound_context(root):
     risk_hash = check_risk(root, binding)
     policy = pilot.read_local(root / pilot.POLICY_NAME)
     plan, scope = pilot.build_scope(policy)
+    registry_status = registry_scope_status(cfg, policy)
     doc = pilot.read_local(root / "oauth-desktop.json")
     gate.inspect_desktop_client(doc, policy["project_id"])
     need(binding["scope_sha256"] == scope and binding["config_sha256"] == sha(cfg)
          and binding["oauth_document_sha256"] == sha(doc), "OWNER_PILOT_SCOPE_DRIFT")
     return {"policy": policy, "plan": plan, "document": doc, "scope_sha256": scope,
             "binding_sha256": binding_hash, "risk_sha256": risk_hash,
-            "config_sha256": sha(cfg), "oauth_document_sha256": sha(doc)}
+            "config_sha256": sha(cfg), "oauth_document_sha256": sha(doc),
+            "registry_scope_status": registry_status}
 
 
 def snapshot(root, commit, evidence):
@@ -173,7 +196,8 @@ def snapshot(root, commit, evidence):
             "binding_sha256": ctx["binding_sha256"], "risk_sha256": ctx["risk_sha256"],
             "policy": ctx["policy"], "metrics": list(pilot.METRICS), "scopes": sorted(pilot.SCOPE),
             "max_reports": 1, "technical_release": "BLOCKED",
-            "provider_project_principal_binding": "NOT_RUN"}
+            "provider_project_principal_binding": "NOT_RUN",
+            "registry_scope_status": ctx["registry_scope_status"]}
 
 
 def challenge(snap, now=None):
@@ -297,4 +321,5 @@ def prepare():
     return {"status": "OWNER_PILOT_PREPARATION_ONLY", "commit": commit,
             "scope_sha256": snap["scope_sha256"], "runtime_sha256": snap["runtime_sha256"],
             "ci": evidence["ci"], "code_review": evidence["code_review"],
-            "risk_acceptance": "PASS", "technical_release": "BLOCKED", "provider_access": "NOT_RUN"}
+            "risk_acceptance": "PASS", "technical_release": "BLOCKED", "provider_access": "NOT_RUN",
+            "registry_scope_status": snap["registry_scope_status"]}
