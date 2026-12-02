@@ -159,7 +159,7 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
 
     def execute(self, scenario=None, expected=None):
         ctx, evidence, accept = fixture()
-        calls, queries, identity_calls = [], [], []
+        calls, queries, identity_calls, callback_polls = [], [], [], []
         drift = {"context": False, "runtime": False, "acceptance": False}
         # Controlled clock, never touch the OS clock or real provider.
         clock = [accept["issued_at"]]
@@ -171,9 +171,19 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
             class FixtureServer:
                 server_port = 12345
                 outcome = None
-                def __enter__(self): return self
+                def __enter__(self):
+                    if scenario == "acceptance_before_browser":
+                        drift["acceptance"] = True
+                    if scenario == "context_before_browser":
+                        drift["context"] = True
+                    return self
                 def __exit__(self, *exc): return False
-                def handle_request(self): self.outcome = ("accepted", "fixture-code")
+                def handle_request(self):
+                    callback_polls.append(1)
+                    if scenario == "acceptance_during_wait" and len(callback_polls) == 1:
+                        drift["acceptance"] = True
+                        return
+                    self.outcome = ("accepted", "fixture-code")
             def fake_browser(url, new=2):
                 self.assertEqual(urlsplit(url).scheme + "://" + urlsplit(url).netloc + urlsplit(url).path,
                                  g.AUTH_URL)
@@ -272,6 +282,13 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
             s.enter_context(patch.object(g, "request_json", side_effect=identity_request))
             s.enter_context(patch.object(pilot, "request_json", side_effect=request))
             s.enter_context(patch.object(x, "build_opener", return_value=object()))
+            real_request = x.Request
+            def build_request(url, *args, **kwargs):
+                req = real_request(url, *args, **kwargs)
+                if scenario == "acceptance_before_report" and url == ctx["plan"].url:
+                    drift["acceptance"] = True
+                return req
+            s.enter_context(patch.object(x, "Request", side_effect=build_request))
             s.enter_context(patch.object(x.time, "time", side_effect=lambda: clock[0]))
             s.enter_context(patch("builtins.input", side_effect=answer))
             s.enter_context(patch("builtins.print"))
@@ -294,7 +311,12 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
                 self.assertTrue((root/g.ATTEMPT_NAME).exists())
                 self.assertTrue((root/g.LEASE_NAME).exists())
             report_count = sum(r.full_url == ctx["plan"].url for r in calls)
-            self.assertEqual((root/p.REPORT_NAME).exists(), report_count==1)
+            # The reservation remains consumed if authorization is withdrawn
+            # after preparation, even though no actual report was sent.
+            self.assertEqual((root/p.REPORT_NAME).exists(),
+                             report_count == 1 or scenario == "acceptance_before_report")
+            if scenario == "acceptance_during_wait":
+                self.assertEqual(len(callback_polls), 1)
             self.assertLessEqual(report_count, 1)
             return result, len(calls), len(identity_calls), len(queries)
 
@@ -328,7 +350,11 @@ class OwnerExecutionCryptoTests(unittest.TestCase):
                 self.assertEqual(self.execute(scenario, Blocked)[1:], expected)
 
     def test_changed_evidence_blocks_every_following_network_stage(self):
-        for scenario, expected in (("acceptance_browser", (0,0,1)),
+        for scenario, expected in (("acceptance_before_browser", (0,0,0)),
+                                   ("context_before_browser", (0,0,0)),
+                                   ("acceptance_during_wait", (0,0,1)),
+                                   ("acceptance_before_report", (1,2,1)),
+                                   ("acceptance_browser", (0,0,1)),
                                    ("acceptance_token", (1,0,1)),
                                    ("acceptance_discovery", (1,1,1)),
                                    ("acceptance_jwks", (1,2,1)),

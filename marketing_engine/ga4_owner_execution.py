@@ -232,8 +232,10 @@ def _run_stopped(root, commit):
         nonce = secrets.token_urlsafe(32)
         opener = build_opener(ProxyHandler({}), transport.NoRedirect(),
                               HTTPSHandler(context=ssl.create_default_context()))
+        # The callback setup can take time; reverify signed acceptance before
+        # opening the browser and while waiting for the operator's consent.
         code, verifier, redirect = gate.get_code(client, pilot.SCOPE, nonce,
-                                                  checkpoint=check_light)
+                                                  checkpoint=check)
         check()
         body = urlencode({"client_id": client["client_id"],
                           "client_secret": client["client_secret"],
@@ -257,7 +259,9 @@ def _run_stopped(root, commit):
                       headers={"Authorization": "Bearer " + token,
                                "Content-Type": "application/json", "Accept": "application/json"})
         lease.claim_report()
-        check_light()
+        # Claiming consumes the one-shot reservation even if authorization
+        # drifts. Recheck the complete bound evidence before dispatch.
+        check()
         data = pilot.request_json(opener, req, timeout=30)
         del req, token
         check()
