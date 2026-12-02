@@ -9,6 +9,20 @@ from pathlib import Path
 
 PINNED = {'cryptography': '50.0.2', 'cffi': '2.1.1', 'pycparser': '3.12'}
 REQUIRED = {
+    'test_ga4_signer_probe.ProbeTests.test_nonce_and_domain',
+    'test_ga4_signer_probe.ProbeTests.test_challenge_cli',
+    'test_ga4_signer_probe.ProbeTests.test_signature_and_rejections',
+    'test_windows_hello_probe.HelloChallengeTests.test_canonical_domain_and_fresh_nonce',
+    'test_windows_hello_probe.HelloChallengeTests.test_invalid_challenge_fields',
+    'test_windows_hello_probe.HelloSignatureTests.test_exact_signature_is_not_release',
+    'test_windows_hello_probe.HelloSignatureTests.test_challenge_drift_and_time_rejection',
+    'test_windows_hello_probe.HelloSignatureTests.test_wrong_key_pin_and_signature',
+    'test_windows_hello_probe.HelloSignatureTests.test_other_algorithms_and_signature_encodings_rejected',
+    'test_windows_hello_probe.HelloSignatureTests.test_missing_crypto_fails_closed',
+    'test_ga4_signer_probe.ProbeTests.test_unsafe_input_is_rejected_without_read',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_registry_scope_status_separate_or_exact',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_registry_scope_status_rejects_conflicts',
+    'test_ga4_owner_pilot.OwnerPilotTests.test_private_document_uses_checked_reader',
     'test_approval_bridge.ApprovalSignatureTests.test_real_signature_redacted_review',
     'test_approval_bridge.ApprovalSignatureTests.test_signature_before_atomic_reservation_no_transport',
     'test_approval_bridge.ApprovalSignatureTests.test_tamper_and_context_binding',
@@ -113,6 +127,8 @@ def main():
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_execution.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_acceptance.py'),
             unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_owner_pilot.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_ga4_signer_probe.py'),
+            unittest.defaultTestLoader.discover(str(ROOT / 'tests'), pattern='test_windows_hello_probe.py'),
         ])
         count = run_suite(suite)
     except RuntimeError as exc:
