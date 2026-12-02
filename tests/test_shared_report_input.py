@@ -1,13 +1,17 @@
 """Regression coverage for shared offline JSON and recorded-page input."""
 import hashlib
+import os
 import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from marketing_engine.core import Blocked
-from marketing_engine.export_check import _read_json
+from marketing_engine.export_check import _read_json, _read_bound
+from marketing_engine.local_exports import _read_snapshot, _READ_FLAGS
+from marketing_engine.local_validation import _audit_bytes
 from marketing_engine.final_routes import load_json as load_final_json
 from marketing_engine.gtm_compare import _read as read_gtm
 from marketing_engine.evidence_review import review as review_evidence
@@ -52,6 +56,59 @@ class SharedReportInputTests(unittest.TestCase):
                 with self.assertRaises(Blocked) as exc:
                     self.read("fixture.json",raw)
                 self.assertNotEqual(str(exc.exception),"INVALID")
+
+    def test_shared_snapshot_preserves_limits_and_error_codes(self):
+        path = (self.root / "fixture.json").resolve()
+        path.write_bytes(b"123")
+        self.assertEqual(_read_snapshot(path, 3, unsafe_code="SIZE", changed_code="DRIFT"), b"123")
+        with patch("marketing_engine.local_exports.os.open") as opened:
+            with self.assertRaisesRegex(Blocked, "^SIZE$"):
+                _read_snapshot(path, 2, unsafe_code="SIZE", changed_code="DRIFT")
+            opened.assert_not_called()
+        with patch("marketing_engine.local_exports._same_open_file", return_value=False):
+            with self.assertRaisesRegex(Blocked, "^EXPORT_CHANGED$"):
+                _read_bound(path)
+        db = (self.root / "audit.sqlite3").resolve()
+        db.write_bytes(b"SQLite format 3\x00")
+        with patch("marketing_engine.local_exports._same_open_file", return_value=False):
+            with self.assertRaisesRegex(Blocked, "^AUDIT_DATABASE_CHANGED$"):
+                _audit_bytes(db)
+
+    def test_shared_snapshot_rechecks_handle_and_directory(self):
+        path = (self.root / "fixture.json").resolve()
+        path.write_bytes(b"{}")
+        with patch("marketing_engine.local_exports._bound_path",
+                   side_effect=[None, Blocked("EXPORT_HANDLE_PATH_MISMATCH")]):
+            with self.assertRaisesRegex(Blocked, "^EXPORT_HANDLE_PATH_MISMATCH$"):
+                _read_bound(path)
+        with patch("marketing_engine.local_exports._require_directory",
+                   side_effect=[None, None, Blocked("EXPORT_DIRECTORY_CHANGED")]):
+            with self.assertRaisesRegex(Blocked, "^EXPORT_DIRECTORY_CHANGED$"):
+                _read_bound(path)
+
+    def test_shared_snapshot_refuses_nonregular_entries(self):
+        directory = self.root.resolve()
+        with patch("marketing_engine.local_exports.os.open") as opened:
+            with self.assertRaisesRegex(Blocked, "^UNSAFE$"):
+                _read_snapshot(directory, 100, unsafe_code="UNSAFE", changed_code="DRIFT")
+            opened.assert_not_called()
+        if hasattr(os, "O_NONBLOCK"):
+            self.assertTrue(_READ_FLAGS & os.O_NONBLOCK)
+        if hasattr(os, "O_NOFOLLOW"):
+            self.assertTrue(_READ_FLAGS & os.O_NOFOLLOW)
+
+    def test_audit_snapshot_preserves_quiescence_check(self):
+        db = (self.root / "audit.sqlite3").resolve()
+        db.write_bytes(b"SQLite format 3\x00")
+        self.assertEqual(_audit_bytes(db), b"SQLite format 3\x00")
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = db.with_name(db.name + suffix)
+            sidecar.touch()
+            with patch("marketing_engine.local_validation._read_snapshot") as read:
+                with self.assertRaisesRegex(Blocked, "^AUDIT_DATABASE_NOT_QUIESCENT$"):
+                    _audit_bytes(db)
+                read.assert_not_called()
+            sidecar.unlink()
 
     def test_recorded_page_binding_and_count(self):
         pages=[{"request_sha256":"0","response":{"rows":[1]}},
