@@ -7,7 +7,6 @@ lag, tracking, metric comparability and provenance are declarations, not proof.
 """
 import argparse
 import json
-import re
 from datetime import date
 
 from . import ads_campaign_lifecycle as life, ads_search_candidate as search

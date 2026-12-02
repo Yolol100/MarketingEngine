@@ -1,5 +1,4 @@
 """Compact CLI entry: existing commands remain available; never release providers."""
-import argparse
 import contextlib
 import io
 import json
@@ -10,7 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from marketing_engine import cli
-from marketing_engine.core import Blocked
 
 class CompactStartTests(unittest.TestCase):
     def call(self, args):

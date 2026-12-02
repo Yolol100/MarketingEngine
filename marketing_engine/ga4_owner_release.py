@@ -8,11 +8,10 @@ OAuth flow, report request, stop transition, or release-flag change here.
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import secrets
 import ssl
-import stat
 import time
 from urllib.error import URLError
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener

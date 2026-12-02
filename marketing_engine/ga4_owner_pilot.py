@@ -20,7 +20,7 @@ import time
 
 from . import current_profile_ga4 as pilot, ga4_owner_release as qa
 from . import ga4_release_guard as gate, provider_validation, transport
-from .core import Blocked, CANCEL, ROOT, bounded_json_loads, canonical, load_config, private_path, sha, stop_requested
+from .core import Blocked, ROOT, bounded_json_loads, load_config, private_path, sha, stop_requested
 
 BINDING_NAME = "ga4-owner-pilot-scope.json"
 REPORT_NAME = "ga4-pilot.report-started"

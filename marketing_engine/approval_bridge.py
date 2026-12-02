@@ -10,7 +10,6 @@ import binascii
 from datetime import datetime, timezone
 import hashlib
 import json
-import re
 
 from .core import Blocked, sha
 from . import final_routes as f, provider_validation as v, replay_guard

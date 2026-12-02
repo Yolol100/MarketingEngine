@@ -17,7 +17,7 @@ from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from . import current_profile_ga4 as pilot, ga4_owner_pilot as owner
 from . import ga4_owner_release as qa, ga4_release_guard as gate
 from . import ga4_owner_acceptance, provider_validation, transport
-from .core import Blocked, CANCEL, canonical, private_path, sha, stop_requested
+from .core import CANCEL, canonical, private_path, sha, stop_requested
 
 MODE = "OWNER_GA4_SINGLE_REPORT"
 MAX_TTL = 300

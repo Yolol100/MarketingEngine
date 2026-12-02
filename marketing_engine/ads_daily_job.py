@@ -9,7 +9,6 @@ import argparse
 import hashlib
 import json
 from decimal import Decimal
-from pathlib import Path
 
 from . import ads_optimization_pipeline as pipe, final_routes as f, watchdog
 from .core import Blocked, bounded_json_loads, canonical, load_config, sha

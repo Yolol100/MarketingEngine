@@ -6,7 +6,6 @@ The v1.0 approval contract has no actions for these edits; all remain review-onl
 """
 import argparse
 import json
-import re
 
 from . import ads_search_candidate as search, ads_campaign_lifecycle as life
 from . import final_routes as f

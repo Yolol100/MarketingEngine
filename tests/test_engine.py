@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from marketing_engine.core import Blocked, OPERATIONS, build_plan, load_config, private_path, ROOT
 from marketing_engine.transport import execute, summarize, fetch, NoRedirect

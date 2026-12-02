@@ -3,7 +3,6 @@
 These tests do not verify API availability, permissions, cost, or live acceptance.
 """
 import json
-import re
 import unittest
 from pathlib import Path
 from urllib.parse import urlsplit

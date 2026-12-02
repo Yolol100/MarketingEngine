@@ -1,11 +1,5 @@
-import copy
 import json
-from pathlib import Path
-import tempfile
 import unittest
-from unittest.mock import patch
-from contextlib import redirect_stdout
-import io
 from marketing_engine.seo_evidence import review_lighthouse
 from marketing_engine.core import Blocked, bounded_json_loads
 def review(raw,url,device):

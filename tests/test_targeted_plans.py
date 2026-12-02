@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from marketing_engine.core import Blocked, OPERATIONS
 from marketing_engine.transport import HOSTS, REAL_TRANSPORT_RELEASED
-from marketing_engine.targeted_plans import targeted_plan, targeted_preview, TARGETED_REPORTS, STREAM_ROUTES
+from marketing_engine.targeted_plans import targeted_plan, TARGETED_REPORTS, STREAM_ROUTES
 from marketing_engine.cli import main
 
 CFG={"clients":{"example":{"ga4_property_id":"123456789","gsc_property":"https://example.com/shop/"}}}

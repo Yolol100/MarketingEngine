@@ -3,8 +3,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock, patch
-from marketing_engine.core import Blocked, build_plan, private_path
+from marketing_engine.core import Blocked, build_plan
 from marketing_engine.transport import fetch, execute
 from marketing_engine.measurement import review, load_trace, SIGNALS, CASES
 from marketing_engine.readiness import doctor

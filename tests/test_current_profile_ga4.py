@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from marketing_engine import current_profile_ga4 as pilot
 from marketing_engine.core import Blocked
 from marketing_engine import ga4_release_guard as gate
