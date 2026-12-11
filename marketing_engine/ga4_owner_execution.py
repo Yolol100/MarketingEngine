@@ -32,11 +32,11 @@ def require_release():
                "OWNER_PILOT_OTHER_TRANSPORT_ENABLED")
 
 
-def verified_acceptance(root=None, ctx=None):
+def verified_acceptance(root=None, ctx=None, *, include_deadline=False):
     """Verify exact owner-attested evidence; no reviewer or release switch."""
     ga4_owner_acceptance.require_key()
     owner.need(root is not None and ctx is not None, "OWNER_ACCEPTANCE_CONTEXT_REQUIRED")
-    return ga4_owner_acceptance.read_verified(root, ctx)
+    return ga4_owner_acceptance.read_verified(root, ctx, include_deadline=include_deadline)
 
 
 def validate_acceptance(acceptance, commit, evidence, ctx, runtime, *, now=None):
@@ -92,14 +92,15 @@ def snapshot(root, commit):
     evidence = qa.inspect_main(commit)
     ctx = owner.bound_context(root)
     runtime = owner.runtime_digest(commit)
-    acceptance = verified_acceptance(root, ctx)
+    acceptance, deadline = verified_acceptance(root, ctx, include_deadline=True)
     digest = validate_acceptance(acceptance, commit, evidence, ctx, runtime)
     snap = {"mode": MODE, "commit": commit, "qa_sha256": evidence["evidence_sha256"],
             "runtime_sha256": runtime, "scope_sha256": ctx["scope_sha256"],
             "binding_sha256": ctx["binding_sha256"], "risk_sha256": ctx["risk_sha256"],
             "config_sha256": ctx["config_sha256"],
             "oauth_document_sha256": ctx["oauth_document_sha256"],
-            "acceptance_sha256": digest, "policy": ctx["policy"],
+            "acceptance_sha256": digest, "acceptance_valid_until": deadline,
+            "policy": ctx["policy"],
             "subject_sha256": acceptance["subject_sha256"],
             "metrics": list(pilot.METRICS), "scopes": sorted(pilot.SCOPE),
             "max_reports": 1}
@@ -108,8 +109,13 @@ def snapshot(root, commit):
 
 def challenge(snap, acceptance, *, now=None):
     now = int(time.time()) if now is None else now
+    deadline = snap.get("acceptance_valid_until")
+    owner.need(type(deadline) is int and now < deadline <= acceptance["expires_at"],
+               "OWNER_TECHNICAL_ACCEPTANCE_EXPIRED")
+    # Carry the earliest verified evidence deadline into the one-shot lease.
+    # Lightweight browser/network checkpoints must not outlive an observation.
     return {"snapshot": snap, "nonce": secrets.token_hex(32),
-            "issued_at": now, "expires_at": min(now + MAX_TTL, acceptance["expires_at"])}
+            "issued_at": now, "expires_at": min(now + MAX_TTL, deadline)}
 
 
 def confirm(intent, response, fresh, *, now=None):
@@ -179,7 +185,7 @@ def _run_stopped(root, commit):
     marker = initial_stop(root)
     before, _, accepted = snapshot(root, commit)
     intent = challenge(before, accepted)
-    monotonic_deadline = time.monotonic() + max(0, intent["expires_at"] - int(time.time()))
+    monotonic_deadline = time.monotonic() + max(0, intent["expires_at"] - time.time())
     # Display locally only. Never print credentials, stable subject or evidence.
     print(json.dumps({"property": before["policy"]["property_id"],
                       "start": before["policy"]["start"], "end": before["policy"]["end"],
@@ -211,6 +217,13 @@ def _run_stopped(root, commit):
                                ("policy", "scope_sha256", "binding_sha256", "risk_sha256",
                                 "config_sha256", "oauth_document_sha256")),
                            "OWNER_LIVE_CONTEXT_CHANGED")
+                # Between external stages, re-read the signed evidence and
+                # all bound documents, not merely the original lease clock.
+                # Full runtime/commit inspection remains at full checkpoints.
+                accepted, deadline = verified_acceptance(root, ctx, include_deadline=True)
+                owner.need(sha(accepted) == before["acceptance_sha256"]
+                           and deadline == before["acceptance_valid_until"],
+                           "OWNER_LIVE_CONTEXT_CHANGED")
             check_light()
             return ctx
 
@@ -219,8 +232,10 @@ def _run_stopped(root, commit):
         nonce = secrets.token_urlsafe(32)
         opener = build_opener(ProxyHandler({}), transport.NoRedirect(),
                               HTTPSHandler(context=ssl.create_default_context()))
+        # The callback setup can take time; reverify signed acceptance before
+        # opening the browser and while waiting for the operator's consent.
         code, verifier, redirect = gate.get_code(client, pilot.SCOPE, nonce,
-                                                  checkpoint=check_light)
+                                                  checkpoint=check)
         check()
         body = urlencode({"client_id": client["client_id"],
                           "client_secret": client["client_secret"],
@@ -233,7 +248,7 @@ def _run_stopped(root, commit):
         del body, response, code, verifier
         check()
         gate.verify_google_grant(opener, identity, token, client["client_id"], nonce,
-                                 before["subject_sha256"], checkpoint=check_light)
+                                 before["subject_sha256"], checkpoint=check)
         del identity, client, nonce
         ctx = check(full=True)
         plan = ctx["plan"]
@@ -244,7 +259,9 @@ def _run_stopped(root, commit):
                       headers={"Authorization": "Bearer " + token,
                                "Content-Type": "application/json", "Accept": "application/json"})
         lease.claim_report()
-        check_light()
+        # Claiming consumes the one-shot reservation even if authorization
+        # drifts. Recheck the complete bound evidence before dispatch.
+        check()
         data = pilot.request_json(opener, req, timeout=30)
         del req, token
         check()
