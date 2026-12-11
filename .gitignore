@@ -38,3 +38,11 @@ ga4-same-user-risk-acceptance-*.json
 STOP_ALL_READS.flag
 *.pfx
 *.p12
+
+# Additional local-only credential, dependency and log protections
+node_modules/
+vendor/
+logs/
+.secrets/
+auth.json
+composer-auth.json
