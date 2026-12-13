@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from urllib.parse import urlsplit
 from google_plans.coverage import ALL_OPERATIONS, TARGET_FIELDS, is_dated, make_plan
 from google_plans.planning import OPERATIONS
+from google_plans.targeted_plans import TARGETED_REPORTS, STREAM_ROUTES
 from google_plans.core import Blocked
 
 TARGETS={"ads":"1234567890", "ga4":"123456789", "gsc":"sc-domain:example.com",
@@ -11,8 +12,8 @@ TARGETS={"ads":"1234567890", "ga4":"123456789", "gsc":"sc-domain:example.com",
 COMMON={"geo_ids":["2528"],"language_id":"1010"}
 class PlanTest(unittest.TestCase):
     def test_all_report_templates(self):
-        self.assertEqual(len(ALL_OPERATIONS),89)
-        for n in sorted(ALL_OPERATIONS-OPERATIONS):
+        self.assertEqual(len(ALL_OPERATIONS),95)
+        for n in sorted(ALL_OPERATIONS-OPERATIONS-TARGETED_REPORTS):
             with self.subTest(operation=n):
                 dates={"start":"2026-11-01","end":"2026-11-30"} if is_dated(n) else {}
                 out=make_plan(n,TARGETS[n.split(".")[0]],**dates)
@@ -59,9 +60,31 @@ class PlanTest(unittest.TestCase):
             make_plan("catalog",target="ignored")
         with self.assertRaises(Blocked):
             make_plan("gbp.profile",TARGETS["gbp"],login_customer_id=TARGETS["ads"])
+    def test_targeted_plans(self):
+        for op in STREAM_ROUTES:
+            p=make_plan(op,TARGETS["ga4"],parameters={"stream_id":"123"})
+            self.assertIn("/dataStreams/123/",p["request_template"]["url"])
+            self.assertEqual(p["request_template"]["method"],"GET")
+        f=make_plan("ga4.funnel",TARGETS["ga4"],"2026-11-01","2026-11-30",
+                    {"event_names":["view_item","purchase"],"is_open":False,"direct":[False],"within_seconds":[3600]})
+        self.assertIn(":runFunnelReport",f["request_template"]["url"])
+        self.assertEqual(f["request_template"]["body"]["funnel"]["steps"][1]["withinDurationFromPriorStep"],"3600s")
+        reviews=make_plan("gbp.reviews",TARGETS["gbp"],parameters={"account_id":"123"})
+        self.assertTrue(reviews["request_template"]["url"].endswith("/reviews?pageSize=50"))
+        inspect=make_plan("gsc.url_inspection",TARGETS["gsc"],parameters={"inspection_url":"https://example.com/"})
+        self.assertEqual(inspect["request_template"]["body"]["siteUrl"],TARGETS["gsc"])
+        with self.assertRaises(Blocked):
+            make_plan("gsc.url_inspection",TARGETS["gsc"],parameters={"inspection_url":"https://other.example.org/"})
+    def test_youtube_platform_property(self):
+        target="sc-creator-profile:youtube.com/channel/UC"+"a"*22
+        p=make_plan("gsc.ai_search",target,"2026-11-01","2026-11-30")
+        self.assertIn("sc-creator-profile%3Ayoutube.com%2Fchannel%2F",p["request_template"]["url"])
+        for op,t in (("gsc.sitemaps",target),("gsc.ai_search","sc-creator-profile:tiktok.com/user/qa")):
+            with self.assertRaises(Blocked):
+                make_plan(op,t,"2026-11-01","2026-11-30")
     def test_catalog_is_not_live(self):
         c=make_plan("catalog")
-        self.assertEqual(len(c["operations"]),89)
+        self.assertEqual(len(c["operations"]),95)
         self.assertFalse(c["live_read_allowed"])
         self.assertFalse(c["live_write_allowed"])
 

@@ -7,13 +7,13 @@ The archived source is reused only as pure request construction in google_plans/
 | --- | --- | --- |
 | Google SEO | Search Console performance, URL Inspection, sitemap reads, keyword-page and search appearance; request templates for image, video, news, Discover, countries, devices | Technical site checks remain in Webactueel SEO; sitemap writes require approval |
 | Google SEA | Primary agent; ad detail, recommendations, bids, schedules, conversion inventory, exclusions, PMax, Shopping, experiments; legacy v26 Ads request templates | Real account/field compatibility; forecast/keyword access; write executor and approval |
-| AI SEO/GEO | New Search Console scope=generativeAi plans, text/multimodal/Discover; overall webMultimodal plan | No query-level or average position in AI scope; platform property selection and actual data not verified |
-| Local SEO/Maps | Legacy Business Profile profile, daily metrics, monthly keywords and action links | Account access, reviews, updates; Maps/Places pricing separately |
+| AI SEO/GEO | New Search Console scope=generativeAi plans, text/multimodal/Discover; overall webMultimodal plan | No query-level or average position in AI scope; YouTube platform property report templates; actual access not verified |
+| Local SEO/Maps | Legacy Business Profile profile, daily metrics, monthly keywords, reviews and action links | Account access, review read acceptance, updates; Maps/Places pricing separately |
 | Research | Legacy KeywordPlanIdeaService ideas, history and v26 forecast | Trends alpha entitlement; no scraping or live volume claim |
 | Shopping | Ecommerce product, feed, issue and performance reads; legacy shipping and return templates | Merchant authorization; promotions, local inventory and UCP eligibility; no writes |
-| Video | Legacy YouTube metadata and channel analytics plans; GSC video reporting | Channel rights and actual platform property |
+| Video | Legacy YouTube metadata and channel analytics plans; GSC video reporting | Channel rights and actual YouTube platform property; exact property from Sites API |
 | Technical SEO | PageSpeed tool; CrUX current/history templates, desktop/mobile | No fake CWV via engagement, no fake backlink data, no general indexing submissions |
-| Analytics | Events, item reports, metadata, audiences, GA4 property list; legacy report and Admin plans | Real funnel, metadata compatibility, measured data quality |
+| Analytics | Events, item reports, metadata, audiences, GA4 property list; legacy report, Admin, true funnel and event-rule plans | Funnel API acceptance, metadata compatibility, measured data quality |
 | GTM/Consent/Data Manager | Inventory, workspace status and bounded tag audit | Browser-based Consent Mode validation, approved change plans, Data Manager import validation |
 | Reports and monitoring | Existing parameterized read tools, legacy report templates; capability catalog | Actual scheduled reporting, n8n, dashboard setup and alert access |
 | Specialist | Eligibility gaps listed in plan catalog | No claim that enterprise, hotel, app or partner products are implemented |
@@ -34,3 +34,7 @@ Official references:
 - https://developers.google.com/youtube/analytics/reference/reports/query
 - https://developers.google.com/search/apis/trends
 - https://developers.google.com/search/apis/indexing-api/v3/quickstart
+
+- https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1alpha/properties/runFunnelReport
+- https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
+- https://developers.google.com/webmaster-tools/v1/sites

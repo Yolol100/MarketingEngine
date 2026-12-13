@@ -77,6 +77,10 @@ def valid_field(key, val):
     elif key == "gsc_property":
         if val.startswith("sc-domain:"):
             ok = is_domain(val[10:])
+        elif val.startswith("sc-creator-profile:"):
+            # Preserve the exact Sites API property. Google-only policy: YouTube.
+            # Conservative ASCII subset; no queries, credentials or URL normalization.
+            ok = re.fullmatch(r"sc-creator-profile:(?:www\.)?youtube\.com/[A-Za-z0-9_@./-]+", val) and not any(x in (".", "..", "") for x in val.split("/", 1)[1].split("/"))
         else:
             p = valid_http_url(val)
             # Search Console identifies a property by the exact prefix, not a

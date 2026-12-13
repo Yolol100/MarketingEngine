@@ -63,14 +63,14 @@ def main():
             assert not plan_catalog.get("isError"), plan_catalog
             entries = json.loads(plan_catalog["content"][0]["text"])
             assert entries["status"] == "PLAN_ONLY" and entries["provider_access"] == "NOT_RUN"
-            assert len(entries["operations"]) == 89
+            assert len(entries["operations"]) == 95
             send("tools/call", {"name":"google_request_plan","arguments":{"operation":"gsc.ai_search","target":"sc-domain:example.com","start":"2026-11-01","end":"2026-11-30"}}, 8)
             ai = json.loads(receive(8)["result"]["content"][0]["text"])
             assert ai["request_template"]["body"]["scope"] == "generativeAi"
             assert ai["live_read_allowed"] is False
             send("tools/call", {"name":"google_request_plan","arguments":{"operation":"gsc.ai_search","target":"sc-domain:example.com","start":"2026-11-01","end":"2026-11-30","parameters":{"dimensions":["query"]}}}, 9)
             assert receive(9)["result"]["isError"] is True
-            print("PLAN_ONLY_CATALOG_PASS: 89 operations; new AI scope; invalid query rejected")
+            print("PLAN_ONLY_CATALOG_PASS: 95 operations; new AI scope; invalid query rejected")
             print("COMBINED_MCP_SMOKE_PASS: 99 tools; write and missing-credential calls blocked")
         finally:
             process.stdin.close()
