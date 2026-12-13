@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
-          npm test -w google-marketing-agent -- --pool=threads --maxWorkers=2
+          npm test -w google-marketing-agent -- --pool=forks --maxWorkers=2
       - name: Windows portable primary engine tests
         if: runner.os == 'Windows'
         working-directory: agent
