@@ -80,8 +80,10 @@ def tick():
     slots = due(now)
     queued = 0
     processed = 0
+    database_version = None
     with connect() as db:
         db.execute("SET LOCAL ROLE me_tenant_qa_tenant")
+        database_version = assert_target(db)
         for kind, slot in slots.items():
             inserted = db.execute(
                 "SELECT me.enqueue_task(%s,%s,%s)", (CLIENT, kind, slot)
@@ -134,6 +136,7 @@ def tick():
         ).fetchone()[0]
     return {
         "status": "ok", "mode": "OFFLINE_ONLY", "tenant": CLIENT,
+        "database": DATABASE, "database_version": database_version,
         "newly_queued": queued, "processed": processed, "pending": pending,
         "completed_total": done, "report_plans": metrics, "proof_sha256": proof,
         "providers_live": LIVE_STATUS, "live_status": "NOT_RUN", "live_writes": 0,
