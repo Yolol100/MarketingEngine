@@ -10,7 +10,7 @@ The Webactueel Workflow remains the sole controller. This repository owns typed 
 | Elementor and UX | elementor/design; existing specialist repositories |
 | Independent verification | website-qa-checklist / Designchecker; independent readback |
 | Reporting | Data when applicable |
-| Transport | Desktop Commander on verified local machine; Orchestrator only for an independently registered multi-repository request |
+| Transport | Direct authorized provider API or connector first; NovaCloud Commander for an exposed, specifically authorized execution action; Orchestrator only for an independently registered multi-repository request. Fixed QA is not general runtime or OAuth authorization; unavailable action means NOT_RUN, not automatic fallback |
 
 Do not duplicate WordPress/SEO/Designchecker logic. Do not register this candidate as an Orchestrator adapter or modify Skills/source manifests until code/readback/QA and exact owner contracts are reviewed. No customer identifiers in public GitHub, branches, PRs, issues or CI.
 

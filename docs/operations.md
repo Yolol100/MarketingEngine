@@ -53,5 +53,5 @@ in [offline-monitoring.md](offline-monitoring.md). No scheduler is installed.
 For current-user development, use scripts/windows-current-profile.ps1 and the
 synthetic config in %LOCALAPPDATA%\Webactueel\MarketingEngine. Keep the stop
 flag and disabled live reads intact. Do not treat an ACL within the same user's
-profile as isolation from Desktop Commander or other processes under that identity.
+profile as isolation from NovaCloud Commander, another remote executor or other processes under that identity.
 No live credentials are provisioned in this mode.
