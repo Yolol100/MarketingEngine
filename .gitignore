@@ -12,6 +12,15 @@ clients.json
 *credentials*.json
 *token*.json
 runtime/
+# Only reviewed staging worker source paths; all other runtime contents stay ignored.
+!/platform/runtime/
+/platform/runtime/*
+!/platform/runtime/Dockerfile
+!/platform/runtime/README.md
+!/platform/runtime/provision.sql
+!/platform/runtime/requirements-runtime.txt
+!/platform/runtime/test_worker_api.py
+!/platform/runtime/worker_api.py
 reports/
 artifacts/
 

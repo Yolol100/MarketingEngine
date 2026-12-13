@@ -71,9 +71,10 @@ class HTTPAuthorizationContract(unittest.TestCase):
             path.chmod(0o400)
             self.assertEqual(load_http_token(path), b"a" * 64)
             path.chmod(0o600)
-            path.write_bytes(b"too-short")
-            with self.assertRaisesRegex(RuntimeError, "HTTP_SECRET_INVALID"):
-                load_http_token(path)
+            for invalid in (b"too-short", b"a" * 64 + b"\n\n" + b"junk"):
+                path.write_bytes(invalid)
+                with self.assertRaisesRegex(RuntimeError, "HTTP_SECRET_INVALID"):
+                    load_http_token(path)
 
     def test_non_loopback_requires_tls_pair(self):
         from worker_api import validate_http_binding

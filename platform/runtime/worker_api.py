@@ -18,7 +18,6 @@ from psycopg.types.json import Jsonb
 sys.path.insert(0, "/app/platform/jobs")
 from scheduler import due
 from scripts.marketing_platform_qa import census
-from marketing_engine import transport
 
 CLIENT = "qa_tenant"
 HOST = os.environ.get("PGHOST", "marketingengine-postgres")
@@ -46,10 +45,10 @@ def load_http_token(path):
     if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
         raise RuntimeError("HTTP_SECRET_PERMISSIONS_INVALID")
     with path.open("rb") as f:
-        token = f.read(66).strip()
-    if not re.fullmatch(rb"[0-9a-f]{64}", token):
+        raw = f.read(66)
+    if not re.fullmatch(rb"[0-9a-f]{64}\n?", raw):
         raise RuntimeError("HTTP_SECRET_INVALID")
-    return token
+    return raw.rstrip(b"\n")
 
 
 def authorized(headers, token):
