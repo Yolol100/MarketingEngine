@@ -3,7 +3,6 @@ import argparse
 import hashlib
 import json
 import sqlite3
-import time
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
