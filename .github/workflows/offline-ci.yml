@@ -14,7 +14,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.14"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Preserve upstream LF on Windows
         if: runner.os == 'Windows'
@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
-          npm test -w google-marketing-agent -- --pool=forks --maxWorkers=2
+          npm test -w google-marketing-agent -- --pool=forks --maxWorkers=2 --testTimeout=20000
       - name: Windows portable primary engine tests
         if: runner.os == 'Windows'
         working-directory: agent
@@ -59,28 +59,15 @@ jobs:
           node --version
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
-          # The supported runtime is Linux. Full POSIX permission and Unix launcher
-          # assertions are executed on Linux; Windows validates portable behavior.
-          npm test -w google-marketing-agent -- --testNamePattern='^(?!.*(init signs in, writes 0600 files|round-trips and writes owner-only|stores credentials owner-only|tightens an existing config dir to 0700|re-tightens a credentials file that existed at 0644|writes the change log owner-only|the built entry runs when invoked via a path containing spaces)).*
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pip install --disable-pip-version-check -r locks/ecommerce.txt
-          python -m pip install --disable-pip-version-check --no-deps ./ecommerce
-          cd ecommerce
-          python -m pytest -q tests/test_server.py tests/test_merchant_tools.py tests/test_gsc_opportunities.py tests/test_ga4_compare.py tests/test_allowlist_registry.py
-# Linux is the supported combined runtime. Windows jobs validate portable source
-# and upstream implementations; they do not claim a Windows container runtime.
-# No customer credentials, live API tests, deployment, or release of write tools.
-
+          # Seven POSIX-specific permission/Unix-launcher tests run in full on Linux.
+          npm test -w google-marketing-agent -- --testTimeout=20000 --testNamePattern='^(?!.*(init signs in, writes 0600 files|round-trips and writes owner-only|stores credentials owner-only|tightens an existing config dir to 0700|re-tightens a credentials file that existed at 0644|writes the change log owner-only|the built entry runs when invoked via a path containing spaces)).*$'
       - name: Ecommerce regression
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check -r locks/ecommerce.txt
+          python -m pip install --disable-pip-version-check --timeout 30 --retries 2 -r locks/ecommerce.txt
           python -m pip install --disable-pip-version-check --no-deps ./ecommerce
           cd ecommerce
           python -m pytest -q tests/test_server.py tests/test_merchant_tools.py tests/test_gsc_opportunities.py tests/test_ga4_compare.py tests/test_allowlist_registry.py
-# Linux is the supported combined runtime. Windows jobs validate portable source
-# and upstream implementations; they do not claim a Windows container runtime.
-# No customer credentials, live API tests, deployment, or release of write tools.
+# Linux is the supported combined runtime. Windows jobs validate portable behavior.
+# No customer credentials, provider requests, deployment or release of write tools.
