@@ -128,7 +128,7 @@ def report_plan(cfg, client, operation, start=None, end=None):
         url=f"https://merchantapi.googleapis.com/reports/v1/accounts/{target}/reports:search"
         query=("SELECT id, offer_id, aggregated_reporting_context_status, item_issues FROM product_view"
                if operation=="merchant.issues" else
-               f"SELECT marketing_method, clicks, impressions FROM product_performance_view WHERE date BETWEEN '{start}' AND '{end}' GROUP BY marketing_method")
+               f"SELECT marketing_method, clicks, impressions FROM product_performance_view WHERE date BETWEEN '{start}' AND '{end}'")
         body={"query":query,"pageSize":1000}
     elif operation=="youtube.performance":
         url="https://youtubeanalytics.googleapis.com/v2/reports?"+urlencode(

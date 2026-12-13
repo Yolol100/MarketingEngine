@@ -24,6 +24,13 @@ class PlanTest(unittest.TestCase):
                 request=out["request_template"]
                 self.assertIn(request["method"],("GET","POST"))
                 self.assertTrue(urlsplit(request["url"]).hostname.endswith((".googleapis.com",)))
+    def test_merchant_performance_uses_implicit_segmentation(self):
+        p = make_plan("merchant.performance", TARGETS["merchant"], "2026-11-01", "2026-11-30")
+        query = p["request_template"]["body"]["query"]
+        self.assertEqual(query, "SELECT marketing_method, clicks, impressions FROM product_performance_view WHERE date BETWEEN '2026-11-01' AND '2026-11-30'")
+        self.assertNotIn("GROUP BY", query.upper())
+        self.assertEqual(p["provider_access"], "NOT_RUN")
+
     def test_keyword_planning(self):
         common={**COMMON,"keywords":["taxi airport"],"network":"GOOGLE_SEARCH"}
         ideas=make_plan("ads.keyword_ideas",TARGETS["ads"],parameters=common)
