@@ -87,18 +87,11 @@ def main():
     parser = argparse.ArgumentParser(description="Local queue only. No provider writes.")
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--at", type=datetime.fromisoformat)
-    parser.add_argument("--watch", action="store_true")
     parser.add_argument("--change-id", type=uuid.UUID)
     opts = parser.parse_args()
-    if opts.watch and (opts.at or opts.change_id):
-        parser.error("watch requires real clock and no one-off event")
-    while True:
-        now = opts.at or datetime.now(timezone.utc)
-        count = enqueue(opts.db, now, opts.change_id, changes_only=bool(opts.change_id))
-        print(json.dumps({"newly_queued": count, "tenant": TENANT}), flush=True)
-        if not opts.watch:
-            return
-        time.sleep(30)
+    now = opts.at or datetime.now(timezone.utc)
+    count = enqueue(opts.db, now, opts.change_id, changes_only=bool(opts.change_id))
+    print(json.dumps({"newly_queued": count, "tenant": TENANT}), flush=True)
 
 
 if __name__ == "__main__":
