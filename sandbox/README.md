@@ -11,7 +11,7 @@ podman build --pull=missing -f sandbox/Containerfile -t localhost/webactueel-goo
 sh sandbox/run.sh
 ```
 
-The runner starts four disposable containers with network none, a read-only filesystem, uid 65532, dropped capabilities and bounded resources. It stops on a test failure. Linux/amd64 Podman is proven. Docker can be selected using CONTAINER_ENGINE=docker (not yet tested). No external services are required at test time.
+The runner starts five disposable containers with network none, a read-only filesystem, uid 65532, dropped capabilities and bounded resources. It stops on a test failure. Linux/amd64 Podman is proven. Docker can be selected using CONTAINER_ENGINE=docker (not yet tested). No external services are required at test time.
 
 ## Ten steps and stop condition
 
@@ -24,7 +24,7 @@ The runner starts four disposable containers with network none, a read-only file
 7. Test: 47 gRPC plan calls, 48 REST plan calls, 6 extra GTM requests, 13 stateful checks, 95 exact MCP plan matches.
 8. Improve: corrected SDK reserved-word aliases and v26 forecast fixture; handled documented REST enum/query aliases and schema fixture spelling; reduced the generated OpenAPI routing document to fit FauxRPC's 64 KiB schema detection; container exit cleans the isolated subprocess when signal permission is denied.
 9. Retest: self-contained NovaCloud sandbox passed all four test stages.
-10. Finish only when exact test counts pass, errors are blocked, no real provider calls are made, and temporary containers are removed. This version meets the local contract/transport scope. Real provider parity and successful simulated operation of every individual MCP analysis route are separate future acceptance work, NOT_RUN.
+10. Finish only when exact test counts pass, errors are blocked, no real provider calls are made, and temporary containers are removed. This version meets the local contract/transport scope. Real provider parity remains NOT_RUN; subsequent individual route acceptance is described below.
 
 ## Evidence (2026-12-14)
 
@@ -34,7 +34,7 @@ Base engine commit baa72f7e648bd9c960579af0a563159703965e95, exact local sandbox
 
 FauxRPC gRPC descriptors use the installed official v26/Analytics request and response messages and generated transport method names. The stub builder checks selected GAQL row fields, not Google-side field/segment compatibility. REST contracts are a stripped snapshot of public Discovery methods and schemas, plus the documented v4 review-list subset. The original source URLs, revisions and hashes are in contracts.json. Explicit documented enum/query spelling aliases are supported. The OpenAPI router uses synthetic headers to select deterministic responses; full request and response schema checks are performed separately in the runner. It does not compute real SEO rankings, Ads forecasts, financial outcomes, or real Google report semantics. The Mockingbird Ads service is v25, not an unverified v26 alias; v26 is tested separately against FauxRPC. GA4 events and v25 budgets/conversions are stored only in ephemeral emulator state.
 
-All 95 request templates are exercised; the 99-tool catalog is checked, and google_request_plan is exercised with all plans. The other MCP tools have NOT_RUN successful sandbox-backed analysis tests. No production gateway endpoint substitution or write exposure is enabled. GTM tests exercise six independent documented list endpoints, not a GTM publish. These tests are not real Google account access or production acceptance. Official test accounts and the separately authorized provider transport remain necessary.
+All 95 request templates are exercised; the 99-tool catalog is checked, and google_request_plan is exercised with all plans. Individual sandbox-backed route tests are documented in the section below. No production gateway endpoint substitution or write exposure is enabled. GTM tests exercise six independent documented list endpoints, not a GTM publish. These tests are not real Google account access or production acceptance. Official test accounts and the separately authorized provider transport remain necessary.
 
 Public sources and licenses:
 - https://github.com/sudorandom/fauxrpc (MIT; exact v0.30.0 release includes LICENSE)
@@ -53,9 +53,20 @@ Initial run: 92/99 routes passed, 7 failed (4 mutually exclusive fixture-field c
 
 Verified final local run: 99/99 routes (94 fixture-backed and 5 local), 122 synthetic requests, 8/8 negative checks, zero real provider calls, zero failed routes. Explicit value assertions include budget pacing, account summary, TrueView CPV, experiment arm splits, GA4 period changes, inflated conversion flags, Search Console CTR, Merchant product price/issues and GTM live-script expected strings. This is one successful input scenario per exposed function, with selected semantic assertions and negative tests, not exhaustive verification of all inputs or actual Google-side field compatibility. The broker is a test fixture, not a complete Google implementation. The production/development gateway still requires authorized provider access for live results.
 
+Follow-up candidate: three additional reporting assertions address previously undetected ROAS rounding and impressions/clicks substitutions. Change history rejects malformed, reversed, future or out-of-window dates and limits outside 1–10,000 before a provider call. Its conservative 30-calendar-day window uses the runtime date; real account timezone boundaries remain unverified. Smart Bidding reads shared portfolio targets through AccessibleBiddingStrategy and reports the current bidding strategy system status. The new focused tests use synthetic rows, not live provider GAQL acceptance.
+
+Authentication review: Google Ads access levels are attached to Google Cloud projects since the developer-token sunset on 2026-09-09. The pinned Python SDK is newer than 32.0, which removed the developer-token presence requirement. The manager selection cache is scoped by a SHA-256 fingerprint of the selected OAuth refresh credential and customer ID, with no raw refresh token stored in the cache. The patch verifies two synthetic connections, cache reuse, direct access, expired cache, disconnected identity and unauthenticated denial. Manager discovery also retains the target account's selected OAuth credential rather than resolving an alternate connection for the manager. Twelve focused synthetic account-isolation checks cover these cases. Live OAuth, Node credential setup, real account identity isolation and production access remain NOT_RUN. No provider connection or access level is changed.
+
 Official v26 references:
 - https://developers.google.com/google-ads/api/reference/rpc/v26/ChangeEvent
 - https://developers.google.com/google-ads/api/reference/rpc/v26/Metrics
 - https://developers.google.com/google-ads/api/fields/v26/experiment
 - https://developers.google.com/google-ads/api/fields/v26/experiment_arm
 - https://developers.google.com/google-ads/api/reference/rpc/v26/ExperimentStatusEnum.ExperimentStatus
+
+- https://developers.google.com/google-ads/api/docs/change-event
+- https://developers.google.com/google-ads/api/fields/v26/accessible_bidding_strategy
+- https://developers.google.com/google-ads/api/docs/campaigns/bidding/strategy-status
+
+- https://developers.google.com/google-ads/api/docs/api-policy/developer-token
+- https://github.com/googleads/google-ads-python/blob/main/ChangeLog
