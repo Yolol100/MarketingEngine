@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class MarketingPlatformQA(unittest.TestCase):
     def test_fixture_suites(self):
-        for area, count in [('db',2),('jobs',5),('changes',6)]:
+        for area, count in [('db',2),('jobs',5),('changes',20)]:
             with self.subTest(area=area):
                 result = subprocess.run([sys.executable,'-B','-m','unittest','discover','-s',
                     str(ROOT/'platform'/area),'-p','test_*.py','-v'], capture_output=True,
