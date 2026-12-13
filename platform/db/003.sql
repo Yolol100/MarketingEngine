@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS me.keyword_daily (
  impressions bigint CHECK(impressions>=0),
  clicks bigint CHECK(clicks>=0),
  cost_micros bigint CHECK(cost_micros>=0),
- conversions numeric(24,6) CHECK(conversions>=0),
+ conversions numeric(24,6) CHECK(conversions>=0 AND conversions<>'NaN'::numeric),
  PRIMARY KEY(client,campaign_id,keyword_id,day),
  FOREIGN KEY(client,campaign_id) REFERENCES me.campaigns(client,campaign_id),
  CHECK(CASE WHEN state='DATA' THEN impressions IS NOT NULL AND clicks IS NOT NULL
@@ -58,17 +58,17 @@ CREATE TABLE IF NOT EXISTS me.tasks (
  task_kind text NOT NULL CHECK(task_kind IN ('15m','daily','weekly','monthly','post-change')),
  slot text NOT NULL CHECK(slot ~ '^[a-zA-Z0-9_:+.-]{1,80}$'),
  state text NOT NULL DEFAULT 'QUEUED' CHECK(state IN ('QUEUED','RUNNING','DONE','BLOCKED','RECONCILE_REQUIRED')),
- created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp() CHECK(isfinite(created_at)),
  claim_id uuid,
- claimed_at timestamptz,
- finished_at timestamptz,
+ claimed_at timestamptz CHECK(isfinite(claimed_at) AND claimed_at>=created_at),
+ finished_at timestamptz CHECK(isfinite(finished_at) AND finished_at>=claimed_at),
  result_status text CHECK(result_status IN ('OFFLINE_PASS','SIMULATED_PASS','EMPTY_UNCONFIRMED','BLOCKED_AUTH','BLOCKED_PERMISSION','FAILED','NOT_RUN','NOT_APPLICABLE')),
  PRIMARY KEY(client,task_kind,slot),
  CHECK((state='QUEUED' AND claim_id IS NULL AND claimed_at IS NULL AND finished_at IS NULL AND result_status IS NULL)
  OR (state='RUNNING' AND claim_id IS NOT NULL AND claimed_at IS NOT NULL AND finished_at IS NULL AND result_status IS NULL)
- OR (state='DONE' AND claim_id IS NOT NULL AND claimed_at IS NOT NULL AND finished_at IS NOT NULL AND result_status IN ('OFFLINE_PASS','SIMULATED_PASS'))
- OR (state='BLOCKED' AND claim_id IS NOT NULL AND claimed_at IS NOT NULL AND finished_at IS NOT NULL AND result_status IN ('EMPTY_UNCONFIRMED','BLOCKED_AUTH','BLOCKED_PERMISSION','NOT_RUN','NOT_APPLICABLE'))
- OR (state='RECONCILE_REQUIRED' AND claim_id IS NOT NULL AND claimed_at IS NOT NULL AND finished_at IS NOT NULL AND result_status='FAILED'))
+ OR (state='DONE' AND claim_id IS NOT NULL AND claimed_at IS NOT NULL AND finished_at IS NOT NULL AND result_status IS NOT NULL AND result_status IN ('OFFLINE_PASS','SIMULATED_PASS'))
+ OR (state='BLOCKED' AND claim_id IS NOT NULL AND claimed_at IS NOT NULL AND finished_at IS NOT NULL AND result_status IS NOT NULL AND result_status IN ('EMPTY_UNCONFIRMED','BLOCKED_AUTH','BLOCKED_PERMISSION','NOT_RUN','NOT_APPLICABLE'))
+ OR (state='RECONCILE_REQUIRED' AND claim_id IS NOT NULL AND claimed_at IS NOT NULL AND finished_at IS NOT NULL AND result_status IS NOT NULL AND result_status='FAILED'))
 );
 CREATE INDEX IF NOT EXISTS tasks_claim_idx ON me.tasks(client,state,created_at);
 CREATE TABLE IF NOT EXISTS me.reports (

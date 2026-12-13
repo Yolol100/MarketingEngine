@@ -22,6 +22,16 @@ DO $$ BEGIN
   RAISE EXCEPTION 'FALSE_ZERO_NOT_BLOCKED';
  EXCEPTION WHEN check_violation THEN NULL; END;
  BEGIN
+  INSERT INTO me.tasks(client,task_kind,slot,state,claim_id,claimed_at,finished_at)
+   VALUES ('qa_tenant','daily','invalid-null-result','DONE','00000000-0000-4000-8000-000000000003',clock_timestamp(),clock_timestamp());
+  RAISE EXCEPTION 'NULL_TERMINAL_RESULT';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO me.keyword_daily(client,campaign_id,keyword_id,day,state,impressions,clicks,cost_micros,conversions)
+   VALUES ('qa_tenant','111','invalid-nan','2026-01-01','DATA',1,1,1,'NaN');
+  RAISE EXCEPTION 'NAN_METRIC';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN
   INSERT INTO me.keyword_daily(client,campaign_id,keyword_id,day,state) VALUES ('platform_other','111','333','2026-01-01','EMPTY_UNCONFIRMED');
   RAISE EXCEPTION 'CROSS_TENANT_CAMPAIGN';
  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
