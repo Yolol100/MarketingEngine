@@ -1,7 +1,9 @@
 FROM docker.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS agent
 WORKDIR /app
 COPY agent/ .
-RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund && chmod -R a+rX /app
+COPY locks/agent-package-lock.json /app/package-lock.json
+COPY locks/agent-mcp-package.json /app/packages/mcp/package.json
+RUN npm ci --ignore-scripts --no-audit --no-fund && NODE_OPTIONS=--max-old-space-size=2048 npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund && chmod -R a+rX /app
 
 FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS ads
 WORKDIR /app
