@@ -7,7 +7,7 @@ from unittest.mock import patch
 from contextlib import redirect_stdout
 import io
 from marketing_engine.core import Blocked
-from marketing_engine.evidence_review import review
+from marketing_engine.evidence_review import review, COMMERCE
 from marketing_engine.cli import main
 from marketing_engine.config_evidence import ROUTES
 from test_lighthouse_review import fixture
@@ -29,7 +29,8 @@ DATA={
 DATA['gsc.ai_readiness']=copy.deepcopy(DATA['gsc.rich_results'])
 
 def envelope(op,data):
-    if op in ROUTES: field,source=ROUTES[op]
+    if op==COMMERCE: field,source='public_origin','OWNER_PRODUCT_COST_AGGREGATES'
+    elif op in ROUTES: field,source=ROUTES[op]
     else: field,source='public_origin','LIGHTHOUSE_NAVIGATION' if op=='gsc.lighthouse' else 'HTML_SOURCE'
     return {'schema_version':1,'operation':op,'client':'example','target':CFG['clients']['example'][field],'source':source,'observed_at':'2026-01-01T00:00:00Z','data':data}
 
@@ -90,3 +91,42 @@ class IntegratedEvidenceTests(unittest.TestCase):
             self.assertNotIn('private',json.dumps(r).replace('PRIVATE',''));self.assertIn('only old,PREVIOUS_ONLY,2,,,5,',out.read_text())
             data['current']['end']='2026-10-15';p.write_text(json.dumps(envelope('gsc.insights',data)))
             with self.assertRaises(Blocked):review(CFG,'example','gsc.insights',p)
+
+    def test_commerce_contribution_known_unknown_and_private_csv(self):
+        row={'product_key':'sku_private','sales_before_refunds_minor':10000,'refunds_minor':1000,
+             'product_cost_minor':3000,'shipping_handling_minor':500,'payment_fees_minor':200,
+             'return_handling_minor':100,'allocated_ads_minor':1200}
+        data={'currency':'EUR','minor_unit_scale':2,'start':'2025-12-01','end':'2025-12-31','rows':[row]}
+        result=self.run_review(COMMERCE,data)
+        self.assertEqual(result['totals_minor']['net_revenue_minor'],9000)
+        self.assertEqual(result['totals_minor']['gross_profit_minor'],6000)
+        self.assertEqual(result['totals_minor']['contribution_before_ads_minor'],5200)
+        self.assertEqual(result['totals_minor']['contribution_after_ads_minor'],4000)
+        self.assertEqual(result['net_profit'],'NOT_MEASURED')
+        self.assertNotIn('sku_private',json.dumps(result))
+        data['rows'].append({**row,'product_key':'sku_unknown','product_cost_minor':None})
+        result=self.run_review(COMMERCE,data)
+        self.assertIsNone(result['totals_minor']['contribution_after_ads_minor'])
+        self.assertEqual(result['known_product_counts']['contribution_after_ads_minor'],1)
+        self.assertEqual(result['missing_value_counts']['product_cost_minor'],1)
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'capture.json';out=Path(d)/'review.csv'
+            p.write_text(json.dumps(envelope(COMMERCE,data)))
+            r=review(CFG,'example',COMMERCE,p,out)
+            self.assertEqual(r['artifact_status'],'NEW_PRIVATE_REVIEW_CSV')
+            self.assertIn('sku_unknown,10000,1000,,500,200,100,1200,9000,,,',out.read_text())
+            self.assertFalse(r['live_write_allowed'])
+            with self.assertRaises(Blocked):review(CFG,'example',COMMERCE,p,out)
+    def test_commerce_rejects_duplicate_invalid_amount_and_period(self):
+        row={'product_key':'sku','sales_before_refunds_minor':0,'refunds_minor':500,
+             'product_cost_minor':0,'shipping_handling_minor':0,'payment_fees_minor':0,
+             'return_handling_minor':0,'allocated_ads_minor':0}
+        data={'currency':'EUR','minor_unit_scale':2,'start':'2025-12-01','end':'2025-12-31','rows':[row]}
+        result=self.run_review(COMMERCE,data)
+        self.assertEqual(result['totals_minor']['contribution_after_ads_minor'],-500)
+        self.assertEqual(result['negative_contribution_products'],1)
+        for invalid in ({**data,'rows':[row,row]},{**data,'rows':[{**row,'product_cost_minor':True}]},
+                        {**data,'rows':[{**row,'allocated_ads_minor':-1}]},
+                        {**data,'end':'2026-01-02'},{**data,'minor_unit_scale':True},
+                        {**data,'rows':[{**row,'customer_email':'not_allowed'}]}):
+            with self.subTest(invalid=invalid),self.assertRaises(Blocked):self.run_review(COMMERCE,invalid)

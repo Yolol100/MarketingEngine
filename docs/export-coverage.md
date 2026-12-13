@@ -181,3 +181,11 @@ Remaining wholly missing: Ads Editor AEA native roundtrip; Ads preview and trans
 ## Subsequent nine-route candidate
 
 See [final candidate](final-candidate.md) for invocation, scope, explicit partial statuses and NO-GO release decision. The 129-item catalog now separates additional partial implementations from additional limited executable routes. Zero wholly missing rows does not mean all requirements are fully implemented or accepted. The hard-disabled network boundary remains unchanged.
+
+## Offline product contribution evidence
+
+Use the existing `review-local-evidence` command with operation `commerce.product_contribution`, source `OWNER_PRODUCT_COST_AGGREGATES`, and target equal to the configured client public_origin. No provider connection is used.
+
+Supply one unique opaque product_key per row, a single declared currency and minor_unit_scale (0–3), and an explicit start/end (up to 366 calendar days, no later than observed_at). Each row contains nonnegative integer minor-unit amounts, or explicit null for unknown: sales_before_refunds_minor (after discounts, excluding VAT, including only allocated shipping income), refunds_minor (excluding VAT), product_cost_minor (net cost after recorded inventory recoveries, nonnegative), shipping_handling_minor, payment_fees_minor, return_handling_minor, allocated_ads_minor. Allocate shared expenses once only; avoid double-counting refunds, shipping, fees, ad spend or inventory credits. The owner must reconcile data source totals, period and allocation before using the result for decisions. Refunds may exceed current sales.
+
+The review calculates net revenue, gross profit, contribution before ads, and contribution after ads. Unknown amounts propagate to all dependent results; totals are null if any included product lacks the necessary data. Known-product counts describe coverage, not reconciliation. An optional new private CSV contains per-product results; no product IDs in the summary. No customer/order-level data, overhead, corporate tax, verified net profit or attribution claim. It does not create campaigns, collect data or change live transport.
