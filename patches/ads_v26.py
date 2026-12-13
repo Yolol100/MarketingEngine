@@ -40,7 +40,19 @@ def patch(root):
         ("int(m.video_views)","int(m.video_trueview_views)"),
         ("_pct(m.video_view_rate)","_pct(m.video_trueview_view_rate)"),
         ("float(m.average_cpv)","float(m.trueview_average_cpv)")])
+    # Bind the manager lookup cache to the selected OAuth credential, not
+    # only the customer ID. Never cache or expose the raw refresh token.
+    s=update(s,"_find_login_customer_id_for_customer",[
+        ('    cached = _LOGIN_CUSTOMER_ID_CACHE.get(target_id)',
+         '    from hashlib import sha256\n'
+         '    config = _client_config(target_id)\n'
+         '    scope = sha256(config["refresh_token"].encode("utf-8")).hexdigest()\n'
+         '    cache_key = scope + ":" + target_id\n'
+         '    cached = _LOGIN_CUSTOMER_ID_CACHE.get(cache_key)'),
+        ('_LOGIN_CUSTOMER_ID_CACHE[target_id] =','_LOGIN_CUSTOMER_ID_CACHE[cache_key] ='),
+        ('GoogleAdsClient.load_from_dict(_client_config(target_id))','GoogleAdsClient.load_from_dict(config)')])
     verify_change_history(s)
+    verify_connection_isolation(s)
     files["google_ads.py"]=s
     s=files["google_ads_advanced.py"]
     s=update(s,"google_ads_experiments",[
@@ -282,6 +294,84 @@ def verify_change_history(source):
         else:
             assert "error" in out and len(queries) == before, name
     print("ADS_CHANGE_HISTORY_QA", len(cases), "/", len(cases), "passed", flush=True)
+
+
+
+def verify_connection_isolation(source):
+    """Exercise the original credential helpers with two isolated fake connections."""
+    from contextvars import ContextVar
+    from types import SimpleNamespace as N, ModuleType
+    from unittest.mock import patch as mock_patch
+    principal = ContextVar("qa_principal", default=None)
+    override = ContextVar("qa_connection", default=None)
+    target = "1234567890"
+    managers = {"fixture-a": "1111111111", "fixture-b": "2222222222"}
+    discoveries = []
+    manager_queries = []
+    now = [1000.0]
+    clock = N(time=lambda: now[0])
+    class Client:
+        def __init__(self, config):
+            self.identity = config["refresh_token"]
+        @classmethod
+        def load_from_dict(cls, config):
+            return cls(config)
+        def get_service(self, name):
+            if name == "CustomerService":
+                def accessible():
+                    discoveries.append(self.identity)
+                    ids = [target] if self.identity == "fixture-direct" else [managers[self.identity]]
+                    return N(resource_names=["customers/" + i for i in ids])
+                return N(list_accessible_customers=accessible)
+            if name == "GoogleAdsService":
+                def search(*, customer_id, query):
+                    manager_queries.append((self.identity, customer_id))
+                    return [N(customer_client=N(id=target))] if customer_id == managers.get(self.identity) else []
+                return N(search=search)
+            raise AssertionError(name)
+    creds = ModuleType("credentials")
+    creds.provider = lambda: N(google_token=lambda service, customer_id: principal.get())
+    g = {"time": clock, "current_user_ctx": principal, "current_connection_token_ctx": override,
+         "GOOGLE_ADS_DEVELOPER_TOKEN": "", "GOOGLE_CLIENT_ID": "fixture",
+         "GOOGLE_CLIENT_SECRET": "fixture", "GoogleAdsClient": Client,
+         "connect_hint": lambda: "test fixture", "_LOGIN_CUSTOMER_ID_CACHE": {},
+         "_LOGIN_CUSTOMER_ID_CACHE_TTL": 3600}
+    names = {"_normalize_customer_id", "_client_config", "_get_client", "_find_login_customer_id_for_customer"}
+    nodes = [n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name in names]
+    assert len(nodes) == len(names)
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<connection-qa>", "exec"), g)
+    find = g["_find_login_customer_id_for_customer"]
+    def refused(expected):
+        try:
+            find(target)
+        except RuntimeError as exc:
+            assert str(exc).startswith(expected)
+        else:
+            raise AssertionError("Unauthorized connection accepted")
+    with mock_patch.dict(sys.modules, {"credentials": creds}):
+        refused("Not authenticated.")
+        principal.set("fixture-a")
+        assert g["_client_config"](target)["developer_token"] == ""
+        assert find(target) == managers["fixture-a"]
+        assert find(target) == managers["fixture-a"] and discoveries == ["fixture-a"]
+        principal.set("fixture-b")
+        assert find(target) == managers["fixture-b"]
+        assert find(target) == managers["fixture-b"] and discoveries == ["fixture-a", "fixture-b"]
+        principal.set("fixture-a")
+        change = override.set("fixture-direct")
+        assert find(target) == "" and discoveries[-1] == "fixture-direct"
+        override.reset(change)
+        assert find(target) == managers["fixture-a"] and len(discoveries) == 3
+        principal.set(None)
+        refused("Not authenticated.")
+        principal.set("fixture-a")
+        now[0] += 3601
+        assert find(target) == managers["fixture-a"] and len(discoveries) == 4
+        # Disconnect an identity after it has cached a result.
+        creds.provider = lambda: N(google_token=lambda service, customer_id: None)
+        refused("Google Ads account not connected.")
+    assert all("fixture-" not in key for key in g["_LOGIN_CUSTOMER_ID_CACHE"])
+    print("ADS_CONNECTION_ISOLATION_QA 11 / 11 passed", flush=True)
 
 
 if __name__=="__main__":patch(pathlib.Path(sys.argv[1]))
