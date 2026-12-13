@@ -10,7 +10,8 @@ WORKDIR /app
 COPY locks/ads.txt /tmp/requirements.lock
 RUN pip install --no-cache-dir --only-binary=:all: -r /tmp/requirements.lock && pip check
 COPY ads/ .
-RUN chmod -R a+rX /app
+COPY patches/ads_v26.py /tmp/ads_v26.py
+RUN python -B /tmp/ads_v26.py /app && rm /tmp/ads_v26.py && chmod -R a+rX /app
 
 FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS ecommerce
 WORKDIR /app

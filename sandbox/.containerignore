@@ -9,3 +9,7 @@
 !stateful.mjs
 !contracts.json
 !install_fauxrpc.py
+
+!route_qa/
+!route_qa/*.py
+!route_qa/*.mjs

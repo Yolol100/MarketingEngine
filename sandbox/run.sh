@@ -16,3 +16,10 @@ run node /opt/marketing /sandbox/stateful.mjs
 run python /opt/ads-deps:/opt/marketing:/sandbox -B /sandbox/proto_qa.py
 run python /opt/ads-deps:/opt/marketing:/sandbox -B /sandbox/rest_qa.py
 run python /opt/ecommerce-deps:/opt/marketing:/sandbox -B /sandbox/mcp_qa.py
+
+# Test every original MCP handler using synthetic transport adapters. No live gateway
+# configuration or account permissions are changed; no provider egress is possible.
+"$ENGINE" run --rm --pull=never --network none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges --user 65532:65532 --memory=2048m --cpus=2 --pids-limit=256 \
+  --tmpfs /tmp:rw,mode=1777,size=128m --workdir /tmp --entrypoint python \
+  --env PYTHONPATH=/opt/ecommerce-deps:/opt/marketing:/routeqa "$IMAGE" -B /routeqa/run.py
