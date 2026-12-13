@@ -47,7 +47,7 @@ if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) {
 if (-not $PSCmdlet.ShouldProcess("$Account / $Root", 'Create a standard local account and private runtime directory')) { return }
 
 # The owner enters the password in the LOCAL elevated console, not in ChatGPT,
-# Desktop Commander, command arguments, a file, or process output.
+# NovaCloud Commander or another remote executor, command arguments, a file, or process output.
 $password = Read-Host 'Enter a strong password for the dedicated local account' -AsSecureString
 $createdAccount = $false
 $createdRoot = $false
