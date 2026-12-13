@@ -11,6 +11,8 @@ from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
+from google_plans.coverage import INPUT_SCHEMA, make_plan
+from google_plans.core import Blocked
 
 ADS = frozenset({
     "google_ads_demographic_breakdown", "google_ads_geo_performance",
@@ -22,12 +24,43 @@ ADS = frozenset({
     "google_ads_quality_score", "google_ads_call_metrics",
     "google_ads_extension_performance", "google_ads_asset_report",
     "google_ads_get_asset_group_performance", "google_ads_daily_trend",
+    "google_ads_ad_performance",
+    "google_ads_recommendations",
+    "google_ads_audience_segments",
+    "google_ads_bid_modifiers",
+    "google_ads_performance_max_asset_groups",
+    "google_ads_ad_schedule_report",
+    "google_ads_experiments",
+    "google_ads_smart_bidding_report",
+    "google_ads_shopping_product_groups",
+    "google_ads_dynamic_search_targets",
+    "google_ads_brand_safety_exclusions",
+    "google_ads_list_conversion_actions_full",
+    "google_ads_conversion_performance_by_action",
+    "google_ads_check_auto_tagging",
+    "google_ads_list_adgroup_keywords",
+    "google_ads_list_location_targets",
+    "google_ads_get_ad_schedule",
+    "google_ads_list_negative_keywords",
+    "google_ads_list_adgroup_negative_keywords",
+    "google_ads_list_shared_negative_keywords",
+    "google_ads_shared_list_campaign_assignments",
+    "ga4_events",
+    "ga4_ecommerce_items",
+    "ga4_available_metrics",
+    "ga4_audiences",
+    "gsc_search_appearance",
+    "gsc_page_keywords",
+    "gtm_audit_container",
 })
 SHOP = frozenset({
     "merchant_data_sources", "merchant_product_issues", "merchant_report_query",
     "merchant_products", "merchant_account_issues", "pagespeed",
     "indexing_status", "ga4_compare", "ga4_key_event_audit",
     "gsc_moves", "gsc_opportunities", "gsc_inspect_url",
+    "ga4_properties",
+    "gsc_sites",
+    "gtm_workspace_status",
 })
 server = Server("webactueel-marketing-engine")
 
@@ -50,6 +83,8 @@ def normalize_result(result):
     """Retain upstream content and flag explicit upstream error envelopes."""
     if result.isError:
         return result
+    if isinstance(result.structuredContent, dict) and result.structuredContent.get("error"):
+        return result.model_copy(update={"isError": True})
     for item in result.content:
         if not isinstance(item, types.TextContent):
             continue
@@ -73,7 +108,7 @@ async def run():
         async with AsyncExitStack() as stack:
             sources = [
                 ("agent", "/usr/local/bin/node", ["/opt/agent/packages/mcp/dist/cli.js", "serve"], "", None),
-                ("ads", sys.executable, ["-B", "-c", "import asyncio; import tools.google_ads; from mcp_instance import mcp; asyncio.run(mcp.run_stdio_async())"], "/opt/ads:/opt/ads-deps", ADS),
+                ("ads", sys.executable, ["-B", "/opt/marketing/ads_entry.py"], "/opt/ads:/opt/ads-deps", ADS),
                 ("shop", sys.executable, ["-B", "-m", "google_ecommerce_mcp"], "/opt/ecommerce-deps", SHOP),
             ]
             routes = {}
@@ -111,12 +146,21 @@ async def run():
                 counts[name] = {"upstream": len(tools), "exposed": count}
             print(f"MARKETING_QA_CATALOG {counts}", file=sys.stderr, flush=True)
 
+            catalog.append(types.Tool(name="google_request_plan", description="Build a validated offline Google API read or forecast request template, or list available plan operations. No provider access, credentials, or writes.", inputSchema=INPUT_SCHEMA, annotations=types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)))
+
             @server.list_tools()
             async def list_tools():
                 return catalog
 
             @server.call_tool()
             async def call_tool(name: str, arguments: dict):
+                if name == "google_request_plan":
+                    try:
+                        result = make_plan(**(arguments or {}))
+                        return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(result, ensure_ascii=True))])
+                    except (Blocked, TypeError, ValueError) as exc:
+                        code = str(exc) if isinstance(exc, Blocked) else "INVALID_PLAN_INPUT"
+                        return types.CallToolResult(isError=True, content=[types.TextContent(type="text", text=code)])
                 if name not in routes:
                     return types.CallToolResult(isError=True, content=[
                         types.TextContent(type="text", text="UNKNOWN_OR_DISABLED_TOOL")])

@@ -1,6 +1,6 @@
 # Webactueel MarketingEngine
 
-One local development MCP endpoint. Google Marketing Agent is the primary implementation; selected Google Ads reports from MCP Ads and ecommerce/SEO reports from Google Ecommerce MCP supplement it. No legacy engine code is needed to run this project.
+One local development MCP endpoint. Google Marketing Agent is the primary implementation; selected Google Ads reports from MCP Ads and ecommerce/SEO reports from Google Ecommerce MCP supplement it. Selected pure request templates from the archived Webactueel engine supplement the three upstream projects.
 
 ## Source and licensing
 
@@ -33,4 +33,8 @@ Development only. Real Google access, tenant isolation with real credentials, Ch
 
 ## Quality and supported runtime
 
-Linux Podman is the supported combined runtime. The primary engine is exercised with its complete upstream suite on Linux. Windows checks verify pinned sources and portable upstream behavior; seven upstream tests that specifically assume POSIX permissions or a Unix launcher are not Windows runtime claims. They remain required in the Linux suite. The gateway imports only the MCP Ads Google Ads module (not the entire multi-platform registry), retains all 67 exposed input schemas, bounds upstream waits and detects pagination loops. Explicit error envelopes are returned as MCP errors. Runtime provider egress and credentials remain disabled. See [QA master prompt](qa/MASTER-PROMPT.md).
+Linux Podman is the supported combined runtime. The primary engine is exercised with its complete upstream suite on Linux. Windows checks verify pinned sources and portable upstream behavior; seven upstream tests that specifically assume POSIX permissions or a Unix launcher are not Windows runtime claims. They remain required in the Linux suite. The gateway imports only the selected Google-specific MCP Ads modules (not the entire multi-platform registry), retains all original 67 exposed input schemas, bounds upstream waits and detects pagination loops. Explicit error envelopes are returned as MCP errors. Nine supplemental Ads reads convert only the known no-account exception into an explicit authorization error; unexpected failures remain errors. Runtime provider egress and credentials remain disabled. See [QA master prompt](qa/MASTER-PROMPT.md).
+
+## Google-only coverage expansion
+
+The original 67 routes remain. Additional read candidates: 28 MCP Ads routes and 3 Ecommerce routes. One `google_request_plan` tool reuses the archived Webactueel v26 planners (81 report templates, 4 keyword/change templates and 6 targeted templates), with 4 new Search Console AI/multimodal templates: **95 offline request templates**, not 95 verified API calls. Total development catalog: **99 tools**. Source implementations are not rewritten and non-Google tools, write tools, account permissions and provider egress remain disabled. The fixed legacy request definitions are preserved, but each must undergo real API acceptance and schema validation before use with customers. See [Google coverage](docs/GOOGLE-COVERAGE.md).

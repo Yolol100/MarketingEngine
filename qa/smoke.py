@@ -44,7 +44,7 @@ def main():
             send("notifications/initialized")
             send("tools/list", {}, 2)
             names = [t["name"] for t in receive(2)["result"]["tools"]]
-            assert len(names) == len(set(names)) == 67, names
+            assert len(names) == len(set(names)) == 99, names
             assert {"guide", "ads_google_ads_geo_performance",
                     "shop_merchant_product_issues"} <= set(names)
             send("tools/call", {"name":"guide","arguments":{}}, 3)
@@ -58,7 +58,35 @@ def main():
                 send("tools/call", {"name":tool,"arguments":{}}, request_id)
                 failure = receive(request_id)
                 assert failure.get("result", {}).get("isError") is True, failure
-            print("COMBINED_MCP_SMOKE_PASS: 67 tools; write and missing-credential calls blocked")
+            send("tools/call", {"name":"google_request_plan","arguments":{"operation":"catalog"}}, 7)
+            plan_catalog = receive(7)["result"]
+            assert not plan_catalog.get("isError"), plan_catalog
+            entries = json.loads(plan_catalog["content"][0]["text"])
+            assert entries["status"] == "PLAN_ONLY" and entries["provider_access"] == "NOT_RUN"
+            assert len(entries["operations"]) == 95
+            send("tools/call", {"name":"google_request_plan","arguments":{"operation":"gsc.ai_search","target":"sc-domain:example.com","start":"2026-11-01","end":"2026-11-30"}}, 8)
+            ai = json.loads(receive(8)["result"]["content"][0]["text"])
+            assert ai["request_template"]["body"]["scope"] == "generativeAi"
+            assert ai["live_read_allowed"] is False
+            send("tools/call", {"name":"google_request_plan","arguments":{"operation":"gsc.ai_search","target":"sc-domain:example.com","start":"2026-11-01","end":"2026-11-30","parameters":{"dimensions":["query"]}}}, 9)
+            assert receive(9)["result"]["isError"] is True
+            for request_id, name in enumerate((
+                    "ads_google_ads_audience_segments",
+                    "ads_google_ads_bid_modifiers",
+                    "ads_google_ads_performance_max_asset_groups",
+                    "ads_google_ads_ad_schedule_report",
+                    "ads_google_ads_experiments",
+                    "ads_google_ads_smart_bidding_report",
+                    "ads_google_ads_shopping_product_groups",
+                    "ads_google_ads_dynamic_search_targets",
+                    "ads_google_ads_brand_safety_exclusions",
+                    ), 10):
+                send("tools/call", {"name":name,"arguments":{"customer_id":"1234567890"}}, request_id)
+                response = receive(request_id)["result"]
+                assert response.get("isError") is True and "GOOGLE_ADS_AUTH_REQUIRED" in json.dumps(response["content"]), response
+            print("GOOGLE_ADS_AUTH_ERRORS_PASS: 9/9 explicit expected errors")
+            print("PLAN_ONLY_CATALOG_PASS: 95 operations; new AI scope; invalid query rejected")
+            print("COMBINED_MCP_SMOKE_PASS: 99 tools; write and missing-credential calls blocked")
         finally:
             process.stdin.close()
             try:
