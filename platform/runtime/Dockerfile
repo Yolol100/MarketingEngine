@@ -8,5 +8,6 @@ COPY scripts/ /app/scripts/
 COPY platform/jobs/scheduler.py /app/platform/jobs/scheduler.py
 COPY platform/runtime/worker_api.py /app/worker_api.py
 COPY platform/runtime/test_worker_api.py /app/test_worker_api.py
+RUN chmod -R a+rX /app && chmod -R a-w /app
 USER 65532:65532
 CMD ["python", "-B", "/app/worker_api.py"]
