@@ -43,6 +43,13 @@ jobs:
       - name: Credential-free combined MCP acceptance
         if: runner.os == 'Linux'
         run: python qa/smoke.py
+      - name: Isolated Google API sandbox
+        if: runner.os == 'Linux' && matrix.python == '3.11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          podman build --pull=missing -f sandbox/Containerfile -t localhost/webactueel-google-sandbox:0.1.0 sandbox
+          sh sandbox/run.sh
       - name: Primary engine build and tests (Linux)
         if: runner.os == 'Linux'
         working-directory: agent

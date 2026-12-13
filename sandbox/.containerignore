@@ -1,0 +1,11 @@
+*
+!Containerfile
+!package.json
+!package-lock.json
+!fixtures.py
+!proto_qa.py
+!rest_qa.py
+!mcp_qa.py
+!stateful.mjs
+!contracts.json
+!install_fauxrpc.py

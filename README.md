@@ -42,3 +42,7 @@ The original 67 routes remain. Additional read candidates: 28 MCP Ads routes and
 ## Primary Node dependency security update
 
 The upstream Git submodule remains pinned and unchanged. The build and primary CI tests use the exact workspace manifest and npm lock under `locks/agent-mcp-package.json` and `locks/agent-package-lock.json`, with `google-ads-api` 26.1.0 and `googleapis` 191.0.0. A December 14, 2026 isolated candidate audit reported 0 npm production advisories (previously 18); the TypeScript build and all 244 primary tests passed with those files. This is not a claim of zero vulnerabilities in the entire container or of live Google API compatibility. No Google credentials, provider egress or live mutation permissions are enabled. The original upstream source, licenses and previous main remain available for rollback.
+
+## Isolated Google Sandbox
+
+A separate synthetic API QA runtime is available in [sandbox/](sandbox/README.md). It tests the 95 plan contracts and their simulated transport, additional GTM requests, and a bounded stateful Ads v25/GA4 scenario. The development gateway and real account permissions remain unchanged.
