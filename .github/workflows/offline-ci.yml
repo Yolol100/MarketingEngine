@@ -49,8 +49,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cp ../locks/agent-package-lock.json package-lock.json
+          cp ../locks/agent-mcp-package.json packages/mcp/package.json
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
+          NODE_OPTIONS=--max-old-space-size=2048 npm run build
           npm test -w google-marketing-agent -- --pool=forks --maxWorkers=2 --testTimeout=20000
       - name: Windows portable primary engine tests
         if: runner.os == 'Windows'
@@ -59,8 +61,10 @@ jobs:
         run: |
           set -euo pipefail
           node --version
+          cp ../locks/agent-package-lock.json package-lock.json
+          cp ../locks/agent-mcp-package.json packages/mcp/package.json
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
+          NODE_OPTIONS=--max-old-space-size=2048 npm run build
           # Seven POSIX-specific permission/Unix-launcher tests run in full on Linux.
           npm test -w google-marketing-agent -- --testTimeout=20000 --testNamePattern='^(?!.*(init signs in, writes 0600 files|round-trips and writes owner-only|stores credentials owner-only|tightens an existing config dir to 0700|re-tightens a credentials file that existed at 0644|writes the change log owner-only|the built entry runs when invoked via a path containing spaces)).*$'
       - name: Ecommerce regression
