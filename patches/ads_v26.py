@@ -19,6 +19,19 @@ def patch(root):
         files[file]=raw.decode("utf-8")
     s=files["google_ads.py"]
     s=update(s,"google_ads_change_history",[
+        ('        sd, ed = _date_range(start_date, end_date, default_days=7)',
+         '''        if type(row_limit) is not int or not 1 <= row_limit <= 10000:
+            return json.dumps({"error": "row_limit must be an integer from 1 to 10000"})
+        sd, ed = _date_range(start_date, end_date, default_days=7)
+        try:
+            start, end = date.fromisoformat(sd), date.fromisoformat(ed)
+            if start.isoformat() != sd or end.isoformat() != ed:
+                raise ValueError("noncanonical date")
+        except (TypeError, ValueError):
+            return json.dumps({"error": "dates must use YYYY-MM-DD"})
+        today = date.today()
+        if not today - timedelta(days=29) <= start <= end <= today:
+            return json.dumps({"error": "change history requires an ordered date range within the last 30 calendar days"})'''),
         ("change_event.change_resource_operation","change_event.resource_change_operation"),
         ("ce.change_resource_operation.name","ce.resource_change_operation.name")])
     s=update(s,"google_ads_video_performance",[
@@ -27,6 +40,7 @@ def patch(root):
         ("int(m.video_views)","int(m.video_trueview_views)"),
         ("_pct(m.video_view_rate)","_pct(m.video_trueview_view_rate)"),
         ("float(m.average_cpv)","float(m.trueview_average_cpv)")])
+    verify_change_history(s)
     files["google_ads.py"]=s
     s=files["google_ads_advanced.py"]
     s=update(s,"google_ads_experiments",[
@@ -52,6 +66,26 @@ def patch(root):
     # Apply the independently verified reporting-math changes to the same
     # pinned handlers, without altering the public response keys.
     s=update(s,"google_ads_smart_bidding_report",REPORTING_MATH_CHANGES[:3])
+    s=update(s,"google_ads_smart_bidding_report",[
+        ("SELECT campaign.id, campaign.name, campaign.bidding_strategy_type,",
+         """SELECT campaign.id, campaign.name, campaign.bidding_strategy_type,
+               campaign.bidding_strategy, campaign.bidding_strategy_system_status,
+               accessible_bidding_strategy.target_roas.target_roas,
+               accessible_bidding_strategy.target_cpa.target_cpa_micros,
+               accessible_bidding_strategy.maximize_conversion_value.target_roas,
+               accessible_bidding_strategy.maximize_conversions.target_cpa_micros,"""),
+        ('        target_roas = None\n        target_cpa = None',
+         '        portfolio = bool(c.bidding_strategy)\n'
+         '        bid = row.accessible_bidding_strategy if portfolio else c\n'
+         '        target_roas = None\n        target_cpa = None'),
+        ('target_roas = c.target_roas.target_roas','target_roas = bid.target_roas.target_roas'),
+        ('target_roas = c.maximize_conversion_value.target_roas','target_roas = bid.maximize_conversion_value.target_roas'),
+        ('t = c.target_cpa.target_cpa_micros','t = bid.target_cpa.target_cpa_micros'),
+        ('t = c.maximize_conversions.target_cpa_micros','t = bid.maximize_conversions.target_cpa_micros'),
+        ('            "strategy": strategy,',
+         '            "strategy": strategy,\n'
+         '            "bidding_scope": "portfolio" if portfolio else "standard",\n'
+         '            "bidding_strategy_system_status": c.bidding_strategy_system_status.name,\n')])
     s=update(s,"google_ads_shopping_product_groups",REPORTING_MATH_CHANGES[3:])
     verify_reporting_math(s)
     files["google_ads_advanced.py"]=s
@@ -113,12 +147,13 @@ def verify_reporting_math(source):
 
     def campaign(strategy="TARGET_ROAS", roas=3.0, cpa=0, maxroas=0, maxcpa=0):
         return N(id=1, name="Synthetic", bidding_strategy_type=N(name=strategy),
+                 bidding_strategy="", bidding_strategy_system_status=N(name="ENABLED"),
                  target_roas=N(target_roas=roas), target_cpa=N(target_cpa_micros=cpa),
                  maximize_conversion_value=N(target_roas=maxroas),
                  maximize_conversions=N(target_cpa_micros=maxcpa))
 
-    def smart(c, m):
-        mocksearch([N(campaign=c, metrics=m)])
+    def smart(c, m, portfolio=None):
+        mocksearch([N(campaign=c, metrics=m, accessible_bidding_strategy=portfolio)])
         return g["google_ads_smart_bidding_report"]("1234567890", "2026-11-01", "2026-11-30")["smart_bidding_campaigns"][0]
 
     def shopping(cost=5000000, val=20):
@@ -160,6 +195,30 @@ def verify_reporting_math(source):
         ("shopping_small_positive_spend", lambda: shopping(5000, 1), lambda x: x["roas"] == 200),
         ("both_zero", lambda: smart(campaign(), metric(0, 0, 0)), lambda x: x["actual_roas"] is None and x["actual_cpa"] is None),
     ]
+    def portfolio_smart(strategy, **targets):
+        c = campaign(strategy, roas=0, cpa=0)
+        c.bidding_strategy = "customers/123/biddingStrategies/1"
+        c.bidding_strategy_system_status = N(name="LEARNING_NEW")
+        portfolio = campaign(strategy, **({"roas": 0} | targets))
+        out = smart(c, metric(), portfolio)
+        query = g["_search"].call_args.args[0]
+        assert "campaign.bidding_strategy_system_status" in query
+        assert "accessible_bidding_strategy." in query
+        assert out["bidding_scope"] == "portfolio"
+        assert out["bidding_strategy_system_status"] == "LEARNING_NEW"
+        return out
+
+    cases += [
+        ("smart_fractional_roas", lambda: smart(campaign(), metric(5000000, 2, 6.17)), lambda x: x["actual_roas"] == 1.23),
+        ("shopping_fractional_roas", lambda: shopping(5000000, 6.17), lambda x: x["roas"] == 1.23),
+        ("shopping_clicks_impressions", shopping, lambda x: x["impressions"] == 100 and x["clicks"] == 10),
+        ("standard_status", lambda: smart(campaign(), metric()), lambda x: x["bidding_scope"] == "standard" and x["bidding_strategy_system_status"] == "ENABLED"),
+        ("portfolio_target_cpa", lambda: portfolio_smart("TARGET_CPA", cpa=2500000), lambda x: x["target_cpa"] == 2.5),
+        ("portfolio_target_roas", lambda: portfolio_smart("TARGET_ROAS", roas=3.25), lambda x: x["target_roas"] == 3.25),
+        ("portfolio_max_cpa", lambda: portfolio_smart("MAXIMIZE_CONVERSIONS", maxcpa=3500000), lambda x: x["target_cpa"] == 3.5),
+        ("portfolio_max_roas", lambda: portfolio_smart("MAXIMIZE_CONVERSION_VALUE", maxroas=4.5), lambda x: x["target_roas"] == 4.5),
+        ("portfolio_missing_target", lambda: portfolio_smart("TARGET_CPA"), lambda x: x["target_cpa"] is None),
+    ]
     results = []
     for name, fn, predicate in cases:
         try:
@@ -171,6 +230,58 @@ def verify_reporting_math(source):
     if failed:
         raise RuntimeError("Ads reporting regression: " + ", ".join(failed))
     print("ADS_REPORTING_MATH_QA", len(results), "/", len(results), "passed", flush=True)
+
+
+
+def verify_change_history(source):
+    """Check Google Change Event date and limit constraints without provider calls."""
+    import json
+    from datetime import date, timedelta
+    from types import SimpleNamespace as N
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 14)
+    queries = []
+    def search(query, customer_id):
+        queries.append(query)
+        return [N(change_event=N(change_date_time="2026-12-10 12:00:00",
+            changed_fields=N(paths=["name"]), change_resource_name="customers/123/campaigns/1",
+            resource_change_operation=N(name="UPDATE"), client_type=N(name="GOOGLE_ADS_API"),
+            user_email="qa@example.invalid"))]
+    names = {"_date_range", "google_ads_change_history"}
+    nodes = [n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name in names]
+    assert len(nodes) == 2
+    for n in nodes:
+        n.decorator_list = []
+    g = {"date": FixedDate, "timedelta": timedelta, "json": json, "_search": search}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), "<history-qa>", "exec"), g)
+    cases = [
+        ("default", "", "", 25, True),
+        ("max_limit", "2026-11-15", "2026-12-14", 10000, True),
+        ("same_day", "2026-12-14", "2026-12-14", 1, True),
+        ("too_old", "2026-11-14", "2026-12-14", 25, False),
+        ("reversed", "2026-12-13", "2026-12-12", 25, False),
+        ("future", "2026-12-14", "2026-12-15", 25, False),
+        ("invalid_day", "2026-11-31", "2026-12-14", 25, False),
+        ("bad_format", "20261210", "2026-12-14", 25, False),
+        ("invalid_text", "invalid", "2026-12-14", 25, False),
+        ("invalid_type", 123, "2026-12-14", 25, False),
+        ("zero_limit", "", "", 0, False),
+        ("negative_limit", "", "", -1, False),
+        ("excess_limit", "", "", 10001, False),
+        ("text_limit", "", "", "25", False),
+        ("boolean_limit", "", "", True, False),
+    ]
+    for name, start, end, limit, valid in cases:
+        before = len(queries)
+        out = json.loads(g["google_ads_change_history"](start, end, "1234567890", limit))
+        if valid:
+            assert len(queries) == before + 1 and out["changes"][0]["operation"] == "UPDATE", name
+            assert f"LIMIT {limit}" in queries[-1] and "change_event.resource_change_operation" in queries[-1], name
+        else:
+            assert "error" in out and len(queries) == before, name
+    print("ADS_CHANGE_HISTORY_QA", len(cases), "/", len(cases), "passed", flush=True)
 
 
 if __name__=="__main__":patch(pathlib.Path(sys.argv[1]))
