@@ -5,7 +5,7 @@ import io
 import re
 import unicodedata
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from .core import Blocked, SLUG, valid_field
 from .export_check import _read_json, MAX_BYTES
 from .report_pages import _safe_cell, _write_new_csv
@@ -23,7 +23,8 @@ MEASUREMENT={
 }
 MP="ga4.measurement_protocol_validation"
 SEO={"gsc.lighthouse":"LIGHTHOUSE_NAVIGATION", "gsc.rich_results":"HTML_SOURCE", "gsc.ai_readiness":"HTML_SOURCE"}
-OPERATIONS=RESEARCH|frozenset(MEASUREMENT)|{MP}|frozenset(SEO)|frozenset(CONFIG_ROUTES)
+COMMERCE="commerce.product_contribution"
+OPERATIONS=RESEARCH|frozenset(MEASUREMENT)|{MP,COMMERCE}|frozenset(SEO)|frozenset(CONFIG_ROUTES)
 CODES=frozenset(("VALUE_INVALID","VALUE_REQUIRED","NAME_INVALID","NAME_RESERVED",
                  "VALUE_OUT_OF_BOUNDS","EXCEEDED_MAX_ENTITIES","NAME_DUPLICATED"))
 
@@ -94,6 +95,75 @@ def _mp(data):
             "credential_validation":"NOT_RUN","event_delivery":"NOT_RUN",
             "descriptions_exported":False,"field_paths_exported":False}
 
+def _commerce(data, observed_at, output):
+    """Review owner-declared product-period totals; not accounting or attribution verification."""
+    fields=("sales_before_refunds_minor","refunds_minor","product_cost_minor",
+            "shipping_handling_minor","payment_fees_minor","return_handling_minor","allocated_ads_minor")
+    if not isinstance(data,dict) or set(data)!={"currency","minor_unit_scale","start","end","rows"}:
+        raise Blocked("COMMERCE_SCHEMA")
+    currency,scale=data["currency"],data["minor_unit_scale"]
+    if (not isinstance(currency,str) or not re.fullmatch(r"[A-Z]{3}",currency)
+        or type(scale) is not int or not 0<=scale<=3):
+        raise Blocked("COMMERCE_CURRENCY")
+    try:
+        start,end=(date.fromisoformat(data[k]) for k in ("start","end"))
+        if (start.isoformat()!=data["start"] or end.isoformat()!=data["end"]
+            or start>end or (end-start).days>365 or end>datetime.fromisoformat(observed_at.replace("Z","+00:00")).date()):
+            raise ValueError()
+    except (TypeError,ValueError,OverflowError):
+        raise Blocked("COMMERCE_PERIOD") from None
+    rows=data["rows"]
+    if not isinstance(rows,list) or not 1<=len(rows)<=2000:
+        raise Blocked("COMMERCE_ROW_LIMIT")
+    seen=set(); calculated=[]; missing=Counter()
+    def subtract(value,*costs):
+        return None if value is None or any(c is None for c in costs) else value-sum(costs)
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={"product_key",*fields}:
+            raise Blocked("COMMERCE_ROW_SCHEMA")
+        key=row["product_key"]
+        if not isinstance(key,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}",key) or key in seen:
+            raise Blocked("COMMERCE_DUPLICATE_OR_KEY")
+        seen.add(key)
+        vals=[row[k] for k in fields]
+        for field,value in zip(fields,vals):
+            if value is None: missing[field]+=1
+            elif type(value) is not int or not 0<=value<=10**12:
+                raise Blocked("COMMERCE_AMOUNT")
+        sales,refunds,cost,shipping,fees,returns,ads=vals
+        net=subtract(sales,refunds)
+        gross=subtract(net,cost)
+        before=subtract(gross,shipping,fees,returns)
+        after=subtract(before,ads)
+        calculated.append((key,*vals,net,gross,before,after))
+    labels=(*fields,"net_revenue_minor","gross_profit_minor",
+            "contribution_before_ads_minor","contribution_after_ads_minor")
+    totals={}
+    coverage={}
+    for i,label in enumerate(labels,1):
+        values=[row[i] for row in calculated if row[i] is not None]
+        coverage[label]=len(values)
+        totals[label]=sum(values) if len(values)==len(calculated) else None
+    result={"currency_declared":currency,"minor_unit_scale":scale,
+            "start":start.isoformat(),"end":end.isoformat(),"product_count":len(calculated),
+            "missing_value_counts":dict(missing),"known_product_counts":coverage,
+            "totals_minor":totals,"negative_contribution_products":sum(row[-1] is not None and row[-1]<0 for row in calculated),
+            "financial_reconciliation":"NOT_RUN","ad_allocation":"OWNER_DECLARED_ONLY",
+            "overheads_and_tax":"NOT_INCLUDED","net_profit":"NOT_MEASURED",
+            "artifact_status":"SUMMARY_ONLY"}
+    if output is not None:
+        buf=io.StringIO(newline="")
+        writer=csv.writer(buf,lineterminator="\r\n")
+        writer.writerow(("product_key",*labels))
+        for row in calculated:
+            cell,_=_safe_cell(row[0])
+            writer.writerow((cell,*("" if value is None else value for value in row[1:])))
+        blob=buf.getvalue().encode("utf-8")
+        _write_new_csv(output,blob)
+        result.update(artifact_status="NEW_PRIVATE_REVIEW_CSV",review_csv_sha256=hashlib.sha256(blob).hexdigest())
+    return result
+
+
 def review(cfg,client,operation,filename,output=None):
     if operation not in OPERATIONS or not isinstance(client,str) or not SLUG.fullmatch(client) or client not in cfg["clients"]:
         raise Blocked("INVALID_EVIDENCE_ROUTE")
@@ -106,6 +176,8 @@ def review(cfg,client,operation,filename,output=None):
     _timestamp(envelope["observed_at"])
     if operation in RESEARCH:
         field,source=None,"GOOGLE_SEARCH_MANUAL"
+    elif operation==COMMERCE:
+        field,source="public_origin","OWNER_PRODUCT_COST_AGGREGATES"
     elif operation in CONFIG_ROUTES:
         field,source=CONFIG_ROUTES[operation]
     elif operation in SEO:
@@ -120,6 +192,8 @@ def review(cfg,client,operation,filename,output=None):
         raise Blocked("EVIDENCE_SCOPE_MISMATCH")
     if operation in RESEARCH:
         summary=_research(envelope["data"],operation,envelope["observed_at"],output)
+    elif operation==COMMERCE:
+        summary=_commerce(envelope["data"],envelope["observed_at"],output)
     elif output is not None and operation!="gsc.insights":
         raise Blocked("EVIDENCE_SUMMARY_ONLY")
     elif operation in CONFIG_ROUTES:

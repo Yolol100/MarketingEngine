@@ -86,7 +86,9 @@ class EvidenceTests(unittest.TestCase):
                 with self.assertRaises(Blocked):review(CFG,"example",op,f)
     def test_cli_registry_no_network(self):
         op="ga4.measurement_protocol_validation"
-        self.assertEqual(len(OPERATIONS),17)
+        self.assertEqual(len(OPERATIONS),18)
+        self.assertIn("commerce.product_contribution",OPERATIONS)
+        # The extra owner-supplied commerce route is not a Google checklist requirement.
         self.assertEqual(google_checklist(True)["summary"]["offline_evidence_review_requirements"],17)
         with tempfile.TemporaryDirectory() as temp:
             f=Path(temp)/"debug-response.json"
