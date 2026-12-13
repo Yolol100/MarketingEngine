@@ -44,3 +44,18 @@ Public sources and licenses:
 - https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
 
 To refresh the public schema snapshot intentionally, run fetch_discovery.py and contracts.py in an isolated checkout with network access, then review the differences and rerun tests. Tests do not fetch schema changes at runtime.
+
+## Individual MCP route acceptance (2026-12-14)
+
+The separate route_qa runner executes a copy of the actual gateway with only its three subprocess entrypoints redirected to test-only adapters. These adapters substitute the SDK/provider boundary, not the original report handlers. A local HTTP fixture broker serves explicitly selected synthetic API responses and validates Ads row fields and Analytics Data message structures with the installed Google SDK types. It does not forward requests to Google, execute provider writes, or expose a public listener. Existing FauxRPC typed transport and Mockingbird stateful tests remain independent. The runner uses a synthetic read-only account, no real tokens, and network none.
+
+Initial run: 92/99 routes passed, 7 failed (4 mutually exclusive fixture-field combinations and 3 outdated Ads v26 report definitions). A narrowly scoped build-time overlay in patches/ads_v26.py verifies the upstream file hashes before correcting the three affected handlers: change_event.resource_change_operation; TrueView video fields; experiment.experiment_id, valid status filters and traffic splits from experiment_arm. The public output names remain stable; a treatment split is null unless there are exactly two complementary arms. Source submodule commits and permission gates remain unchanged.
+
+Verified final local run: 99/99 routes (94 fixture-backed and 5 local), 122 synthetic requests, 8/8 negative checks, zero real provider calls, zero failed routes. Explicit value assertions include budget pacing, account summary, TrueView CPV, experiment arm splits, GA4 period changes, inflated conversion flags, Search Console CTR, Merchant product price/issues and GTM live-script expected strings. This is one successful input scenario per exposed function, with selected semantic assertions and negative tests, not exhaustive verification of all inputs or actual Google-side field compatibility. The broker is a test fixture, not a complete Google implementation. The production/development gateway still requires authorized provider access for live results.
+
+Official v26 references:
+- https://developers.google.com/google-ads/api/reference/rpc/v26/ChangeEvent
+- https://developers.google.com/google-ads/api/reference/rpc/v26/Metrics
+- https://developers.google.com/google-ads/api/fields/v26/experiment
+- https://developers.google.com/google-ads/api/fields/v26/experiment_arm
+- https://developers.google.com/google-ads/api/reference/rpc/v26/ExperimentStatusEnum.ExperimentStatus
