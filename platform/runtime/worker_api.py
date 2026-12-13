@@ -63,14 +63,23 @@ def snapshot():
     return metrics, proof
 
 
+def assert_target(db):
+    database, version, role = db.execute(
+        "SELECT current_database(),current_setting('server_version'),current_user"
+    ).fetchone()
+    if (database != "marketingengine_staging" or DATABASE != "marketingengine_staging"
+            or role != "me_tenant_qa_tenant" or not version.startswith("16.")):
+        raise RuntimeError("DATABASE_TARGET_MISMATCH")
+    return version
+
+
 def health():
     with connect() as db:
         db.execute("SET LOCAL ROLE me_tenant_qa_tenant")
-        version, role = db.execute(
-            "SELECT current_setting('server_version'), current_user"
-        ).fetchone()
-    return {"status": "ok", "mode": "OFFLINE_ONLY", "database_version": version,
-            "database_role": role, "tenant": CLIENT, "live_transport_released": False,
+        version = assert_target(db)
+    return {"status": "ok", "mode": "OFFLINE_ONLY", "database": DATABASE,
+            "database_version": version, "database_role": "me_tenant_qa_tenant",
+            "tenant": CLIENT, "live_transport_released": False,
             "live_status": "NOT_RUN"}
 
 

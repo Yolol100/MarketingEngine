@@ -22,5 +22,24 @@ class WorkerApiContract(unittest.TestCase):
         self.assertEqual(len(proof),64)
 
 
+class DatabaseTargetContract(unittest.TestCase):
+    def test_target_accepts_only_expected_database_version_and_role(self):
+        from unittest.mock import Mock
+        from worker_api import assert_target
+        db = Mock()
+        db.execute.return_value.fetchone.return_value = (
+            "marketingengine_staging", "16.16", "me_tenant_qa_tenant"
+        )
+        self.assertEqual(assert_target(db), "16.16")
+        for row in (
+            ("atomic_ci", "16.16", "me_tenant_qa_tenant"),
+            ("marketingengine_staging", "17.12", "me_tenant_qa_tenant"),
+            ("marketingengine_staging", "16.16", "me_owner"),
+        ):
+            db.execute.return_value.fetchone.return_value = row
+            with self.assertRaisesRegex(RuntimeError, "DATABASE_TARGET_MISMATCH"):
+                assert_target(db)
+
+
 if __name__ == "__main__":
     unittest.main()
