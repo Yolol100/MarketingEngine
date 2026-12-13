@@ -1,0 +1,61 @@
+name: Offline candidate checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Check out pinned combined source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Source and isolation contract
+        run: python qa/verify.py
+      - name: Combined Linux image build
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v podman
+          ./build.sh
+      - name: Credential-free combined MCP acceptance
+        if: runner.os == 'Linux'
+        run: python qa/smoke.py
+      - name: Windows primary engine build
+        if: runner.os == 'Windows'
+        working-directory: agent
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm test
+      - name: Windows ecommerce regression
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check -r locks/ecommerce.txt
+          python -m pip install --disable-pip-version-check --no-deps ./ecommerce
+          cd ecommerce
+          python -m pytest -q tests/test_server.py tests/test_merchant_tools.py tests/test_gsc_opportunities.py tests/test_ga4_compare.py tests/test_allowlist_registry.py
+# Linux is the supported combined runtime. Windows jobs validate portable source
+# and upstream implementations; they do not claim a Windows container runtime.
+# No customer credentials, live API tests, deployment, or release of write tools.
