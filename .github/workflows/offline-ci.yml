@@ -67,6 +67,7 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check --timeout 30 --retries 2 -r locks/ecommerce.txt
           python -m pip install --disable-pip-version-check --no-deps ./ecommerce
+          python -m pip check
           cd ecommerce
           python -m pytest -q tests/test_server.py tests/test_merchant_tools.py tests/test_gsc_opportunities.py tests/test_ga4_compare.py tests/test_allowlist_registry.py
 # Linux is the supported combined runtime. Windows jobs validate portable behavior.
