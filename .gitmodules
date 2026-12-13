@@ -1,0 +1,9 @@
+[submodule "agent"]
+	path = agent
+	url = https://github.com/omarmfouad25/google-marketing-agent.git
+[submodule "ads"]
+	path = ads
+	url = https://github.com/RoyAzran/mcp-ads.git
+[submodule "ecommerce"]
+	path = ecommerce
+	url = https://github.com/MoonEyes/google-ecommerce-mcp.git
