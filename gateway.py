@@ -83,6 +83,8 @@ def normalize_result(result):
     """Retain upstream content and flag explicit upstream error envelopes."""
     if result.isError:
         return result
+    if isinstance(result.structuredContent, dict) and result.structuredContent.get("error"):
+        return result.model_copy(update={"isError": True})
     for item in result.content:
         if not isinstance(item, types.TextContent):
             continue
@@ -106,7 +108,7 @@ async def run():
         async with AsyncExitStack() as stack:
             sources = [
                 ("agent", "/usr/local/bin/node", ["/opt/agent/packages/mcp/dist/cli.js", "serve"], "", None),
-                ("ads", sys.executable, ["-B", "-c", "import asyncio; import tools.google_ads, tools.google_ads_advanced, tools.google_ads_conversions, tools.google_ads_management, tools.google_ads_negatives, tools.ga4, tools.gsc, tools.gtm; from mcp_instance import mcp; asyncio.run(mcp.run_stdio_async())"], "/opt/ads:/opt/ads-deps", ADS),
+                ("ads", sys.executable, ["-B", "/opt/marketing/ads_entry.py"], "/opt/ads:/opt/ads-deps", ADS),
                 ("shop", sys.executable, ["-B", "-m", "google_ecommerce_mcp"], "/opt/ecommerce-deps", SHOP),
             ]
             routes = {}
@@ -144,7 +146,7 @@ async def run():
                 counts[name] = {"upstream": len(tools), "exposed": count}
             print(f"MARKETING_QA_CATALOG {counts}", file=sys.stderr, flush=True)
 
-            catalog.append(types.Tool(name="google_request_plan", description="Build a validated offline Google API read or forecast request template, or list available plan operations. No provider access, credentials, or writes.", inputSchema=INPUT_SCHEMA))
+            catalog.append(types.Tool(name="google_request_plan", description="Build a validated offline Google API read or forecast request template, or list available plan operations. No provider access, credentials, or writes.", inputSchema=INPUT_SCHEMA, annotations=types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)))
 
             @server.list_tools()
             async def list_tools():

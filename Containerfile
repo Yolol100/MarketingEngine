@@ -25,10 +25,10 @@ COPY --from=ads /app /opt/ads
 COPY --from=ads /usr/local/lib/python3.12/site-packages /opt/ads-deps
 COPY --from=ecommerce /app /opt/ecommerce
 COPY --from=ecommerce /usr/local/lib/python3.12/site-packages /opt/ecommerce-deps
-COPY gateway.py /opt/marketing/gateway.py
+COPY gateway.py ads_entry.py /opt/marketing/
 COPY google_plans /opt/marketing/google_plans
 RUN chmod -R a+rX /opt/marketing/google_plans
-RUN chmod 0755 /opt/marketing && chmod 0644 /opt/marketing/gateway.py
+RUN chmod 0755 /opt/marketing && chmod 0644 /opt/marketing/gateway.py /opt/marketing/ads_entry.py
 ENV HOME=/tmp PYTHONPATH=/opt/ecommerce-deps PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN node --version && python -c 'from mcp import ClientSession; from mcp.server.lowlevel import Server; import google_ecommerce_mcp'
 USER 65532:65532

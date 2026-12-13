@@ -70,6 +70,21 @@ def main():
             assert ai["live_read_allowed"] is False
             send("tools/call", {"name":"google_request_plan","arguments":{"operation":"gsc.ai_search","target":"sc-domain:example.com","start":"2026-11-01","end":"2026-11-30","parameters":{"dimensions":["query"]}}}, 9)
             assert receive(9)["result"]["isError"] is True
+            for request_id, name in enumerate((
+                    "ads_google_ads_audience_segments",
+                    "ads_google_ads_bid_modifiers",
+                    "ads_google_ads_performance_max_asset_groups",
+                    "ads_google_ads_ad_schedule_report",
+                    "ads_google_ads_experiments",
+                    "ads_google_ads_smart_bidding_report",
+                    "ads_google_ads_shopping_product_groups",
+                    "ads_google_ads_dynamic_search_targets",
+                    "ads_google_ads_brand_safety_exclusions",
+                    ), 10):
+                send("tools/call", {"name":name,"arguments":{"customer_id":"1234567890"}}, request_id)
+                response = receive(request_id)["result"]
+                assert response.get("isError") is True and "GOOGLE_ADS_AUTH_REQUIRED" in json.dumps(response["content"]), response
+            print("GOOGLE_ADS_AUTH_ERRORS_PASS: 9/9 explicit expected errors")
             print("PLAN_ONLY_CATALOG_PASS: 95 operations; new AI scope; invalid query rejected")
             print("COMBINED_MCP_SMOKE_PASS: 99 tools; write and missing-credential calls blocked")
         finally:
