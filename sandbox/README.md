@@ -55,6 +55,8 @@ Verified final local run: 99/99 routes (94 fixture-backed and 5 local), 122 synt
 
 Follow-up candidate: three additional reporting assertions address previously undetected ROAS rounding and impressions/clicks substitutions. Change history rejects malformed, reversed, future or out-of-window dates and limits outside 1–10,000 before a provider call. Its conservative 30-calendar-day window uses the runtime date; real account timezone boundaries remain unverified. Smart Bidding reads shared portfolio targets through AccessibleBiddingStrategy and reports the current bidding strategy system status. The new focused tests use synthetic rows, not live provider GAQL acceptance.
 
+Authentication review: Google Ads access levels are attached to Google Cloud projects since the developer-token sunset on 2026-09-09. The pinned Python SDK is newer than 32.0, which removed the developer-token presence requirement. The manager selection cache is scoped by a SHA-256 fingerprint of the selected OAuth refresh credential and customer ID, with no raw refresh token stored in the cache. The patch verifies two synthetic connections, cache reuse, direct access, expired cache, disconnected identity and unauthenticated denial. Live OAuth, Node credential setup, real account identity isolation and production access remain NOT_RUN. No provider connection or access level is changed.
+
 Official v26 references:
 - https://developers.google.com/google-ads/api/reference/rpc/v26/ChangeEvent
 - https://developers.google.com/google-ads/api/reference/rpc/v26/Metrics
@@ -65,3 +67,6 @@ Official v26 references:
 - https://developers.google.com/google-ads/api/docs/change-event
 - https://developers.google.com/google-ads/api/fields/v26/accessible_bidding_strategy
 - https://developers.google.com/google-ads/api/docs/campaigns/bidding/strategy-status
+
+- https://developers.google.com/google-ads/api/docs/api-policy/developer-token
+- https://github.com/googleads/google-ads-python/blob/main/ChangeLog
