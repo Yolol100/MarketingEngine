@@ -50,7 +50,10 @@ def patch(root):
          '    cache_key = scope + ":" + target_id\n'
          '    cached = _LOGIN_CUSTOMER_ID_CACHE.get(cache_key)'),
         ('_LOGIN_CUSTOMER_ID_CACHE[target_id] =','_LOGIN_CUSTOMER_ID_CACHE[cache_key] ='),
-        ('GoogleAdsClient.load_from_dict(_client_config(target_id))','GoogleAdsClient.load_from_dict(config)')])
+        ('GoogleAdsClient.load_from_dict(_client_config(target_id))','GoogleAdsClient.load_from_dict(config)'),
+        ('manager_client, manager_cid = _get_client(manager_id, manager_id)',
+         'manager_client = GoogleAdsClient.load_from_dict({**config, "login_customer_id": manager_id})\n'
+         '            manager_cid = manager_id')])
     verify_change_history(s)
     verify_connection_isolation(s)
     files["google_ads.py"]=s
@@ -370,8 +373,15 @@ def verify_connection_isolation(source):
         # Disconnect an identity after it has cached a result.
         creds.provider = lambda: N(google_token=lambda service, customer_id: None)
         refused("Google Ads account not connected.")
+        # A manager lookup must retain the target's selected OAuth connection,
+        # even if the provider would resolve that manager to another connection.
+        g["_LOGIN_CUSTOMER_ID_CACHE"].clear()
+        creds.provider = lambda: N(google_token=lambda service, customer_id:
+            "fixture-a" if customer_id == target else "fixture-b")
+        assert find(target) == managers["fixture-a"], "manager discovery switched OAuth connection"
+        assert manager_queries[-1] == ("fixture-a", managers["fixture-a"])
     assert all("fixture-" not in key for key in g["_LOGIN_CUSTOMER_ID_CACHE"])
-    print("ADS_CONNECTION_ISOLATION_QA 11 / 11 passed", flush=True)
+    print("ADS_CONNECTION_ISOLATION_QA 12 / 12 passed", flush=True)
 
 
 if __name__=="__main__":patch(pathlib.Path(sys.argv[1]))
