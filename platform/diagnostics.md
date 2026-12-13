@@ -1,0 +1,12 @@
+# Provider authorization and staging scheduler
+
+The engine's current general transport is not released. Do not alter release gates or stop markers. The blank diagnostic.env.example is a provisioning checklist, not a consumed runtime configuration. The authoritative config format is the existing contracts/example-config.json; the existing Windows read credential namespace is marketingengine-read/{client}/{provider}. An Ads MCC login ID is not the client customer ID. OAuth consent and service-account identity do not establish an Ads client grant, read-only role or test-account access. The current general transport cannot issue or refresh tokens; do not install a service account or new credential backend to circumvent this.
+
+- Google Ads: verify the approved Google Cloud project, Ads API access, OAuth identity, client/MCC mapping and the independently granted read-only/test role. CLIENT_GRANT_REQUIRED is blocked until a real client grant is available. No mutation or budget change.
+- GA4: verify exact private property and measurement ID, tag on an approved test page, consent, DebugView/realtime receipt, reporting filters and API response. An empty response is EMPTY_UNCONFIRMED until evidence supports actual zero. The separately reviewed current-profile pilot remains subject to its independent release requirements.
+- GTM: authorize a separate QA container/workspace before any change. Capture fingerprint, change, read back, restore, read back; no publish. Without the test grant, BLOCKED_PERMISSION.
+- Search Console: verify exact property access and bounded pagination. Historical read evidence is not a new live run.
+
+Use the existing start, auth-preflight and owner_connection_test commands and reviewed owner setup docs. No new credentials are accepted by this candidate.
+
+Run one offline worker invocation from the checkout using python -B platform/jobs/worker.py --db PRIVATE_TEMP_PATH. It uses the real clock by default; --at is reserved for synthetic QA. Receipts are explicitly OFFLINE_PASS with no provider reads. Repeated slots do not execute twice. An interrupted running job requires reconciliation. Do not activate a separate timer until a reviewed private runtime adapter exists. For n8n integration choose n8n as the only timer; it may request one invocation per 15 minutes and a separate post-change event, while the same engine computes due slots. No public webhook, duplicate planner or automatic client delivery.
