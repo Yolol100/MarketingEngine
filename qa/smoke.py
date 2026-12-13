@@ -44,7 +44,7 @@ def main():
             send("notifications/initialized")
             send("tools/list", {}, 2)
             names = [t["name"] for t in receive(2)["result"]["tools"]]
-            assert len(names) == len(set(names)) == 67, names
+            assert len(names) == len(set(names)) == 99, names
             assert {"guide", "ads_google_ads_geo_performance",
                     "shop_merchant_product_issues"} <= set(names)
             send("tools/call", {"name":"guide","arguments":{}}, 3)
@@ -58,7 +58,20 @@ def main():
                 send("tools/call", {"name":tool,"arguments":{}}, request_id)
                 failure = receive(request_id)
                 assert failure.get("result", {}).get("isError") is True, failure
-            print("COMBINED_MCP_SMOKE_PASS: 67 tools; write and missing-credential calls blocked")
+            send("tools/call", {"name":"google_request_plan","arguments":{"operation":"catalog"}}, 7)
+            plan_catalog = receive(7)["result"]
+            assert not plan_catalog.get("isError"), plan_catalog
+            entries = json.loads(plan_catalog["content"][0]["text"])
+            assert entries["status"] == "PLAN_ONLY" and entries["provider_access"] == "NOT_RUN"
+            assert len(entries["operations"]) == 89
+            send("tools/call", {"name":"google_request_plan","arguments":{"operation":"gsc.ai_search","target":"sc-domain:example.com","start":"2026-11-01","end":"2026-11-30"}}, 8)
+            ai = json.loads(receive(8)["result"]["content"][0]["text"])
+            assert ai["request_template"]["body"]["scope"] == "generativeAi"
+            assert ai["live_read_allowed"] is False
+            send("tools/call", {"name":"google_request_plan","arguments":{"operation":"gsc.ai_search","target":"sc-domain:example.com","start":"2026-11-01","end":"2026-11-30","parameters":{"dimensions":["query"]}}}, 9)
+            assert receive(9)["result"]["isError"] is True
+            print("PLAN_ONLY_CATALOG_PASS: 89 operations; new AI scope; invalid query rejected")
+            print("COMBINED_MCP_SMOKE_PASS: 99 tools; write and missing-credential calls blocked")
         finally:
             process.stdin.close()
             try:
