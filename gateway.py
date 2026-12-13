@@ -1,7 +1,8 @@
 """Local MCP composition of unchanged upstream implementations. QA only: no credentials or provider network."""
 import asyncio
 from contextlib import AsyncExitStack
-import os
+from datetime import timedelta
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -33,13 +34,37 @@ server = Server("webactueel-marketing-engine")
 async def all_tools(session):
     tools = []
     cursor = None
+    seen = set()
     for _ in range(100):
         page = await session.list_tools(cursor=cursor)
         tools.extend(page.tools)
         cursor = page.nextCursor
         if cursor is None:
             return tools
+        if cursor in seen:
+            raise RuntimeError("UPSTREAM_CURSOR_LOOP")
+        seen.add(cursor)
     raise RuntimeError("UPSTREAM_TOOL_PAGINATION_LIMIT")
+
+def normalize_result(result):
+    """Retain upstream content and flag explicit upstream error envelopes."""
+    if result.isError:
+        return result
+    for item in result.content:
+        if not isinstance(item, types.TextContent):
+            continue
+        text = item.text.strip()
+        if text.startswith("ERROR:"):
+            return result.model_copy(update={"isError": True})
+        if text.startswith("{"):
+            try:
+                payload = json.loads(text)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(payload, dict) and payload.get("error"):
+                return result.model_copy(update={"isError": True})
+    return result
+
 
 async def run():
     # No inherited secrets, shared client config, credential volumes or live routes.
@@ -48,7 +73,7 @@ async def run():
         async with AsyncExitStack() as stack:
             sources = [
                 ("agent", "/usr/local/bin/node", ["/opt/agent/packages/mcp/dist/cli.js", "serve"], "", None),
-                ("ads", sys.executable, ["-B", "/opt/ads/server.py", "serve", "--transport", "stdio", "--surface", "full"], "/opt/ads-deps", ADS),
+                ("ads", sys.executable, ["-B", "-c", "import asyncio; import tools.google_ads; from mcp_instance import mcp; asyncio.run(mcp.run_stdio_async())"], "/opt/ads:/opt/ads-deps", ADS),
                 ("shop", sys.executable, ["-B", "-m", "google_ecommerce_mcp"], "/opt/ecommerce-deps", SHOP),
             ]
             routes = {}
@@ -63,10 +88,12 @@ async def run():
                        "PYTHONUNBUFFERED": "1", "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring"}
                 transport = await stack.enter_async_context(stdio_client(
                     StdioServerParameters(command=command, args=args, env=env, cwd=str(home))))
-                session = await stack.enter_async_context(ClientSession(*transport))
+                session = await stack.enter_async_context(ClientSession(*transport, read_timeout_seconds=timedelta(seconds=30)))
                 await session.initialize()
                 tools = await all_tools(session)
                 available = {t.name for t in tools}
+                if len(available) != len(tools):
+                    raise RuntimeError(f"{name}: duplicate upstream tools")
                 if selected is not None and not selected <= available:
                     raise RuntimeError(f"{name}: missing selected tools {sorted(selected-available)}")
                 count = 0
@@ -94,7 +121,11 @@ async def run():
                     return types.CallToolResult(isError=True, content=[
                         types.TextContent(type="text", text="UNKNOWN_OR_DISABLED_TOOL")])
                 session, original = routes[name]
-                return await session.call_tool(original, arguments or {})
+                try:
+                    return normalize_result(await session.call_tool(original, arguments or {}))
+                except Exception:
+                    return types.CallToolResult(isError=True, content=[
+                        types.TextContent(type="text", text="UPSTREAM_TOOL_FAILED")])
 
             async with stdio_server() as (read, write):
                 await server.run(read, write, server.create_initialization_options())

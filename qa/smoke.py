@@ -53,7 +53,12 @@ def main():
             send("tools/call", {"name":"ads_google_ads_create_campaign","arguments":{}}, 4)
             denied = receive(4)
             assert denied.get("error") or denied.get("result", {}).get("isError")
-            print("COMBINED_MCP_SMOKE_PASS: 67 tools; write tool blocked")
+            for request_id, tool in enumerate(
+                    ["ads_google_ads_geo_performance", "shop_merchant_product_issues"], 5):
+                send("tools/call", {"name":tool,"arguments":{}}, request_id)
+                failure = receive(request_id)
+                assert failure.get("result", {}).get("isError") is True, failure
+            print("COMBINED_MCP_SMOKE_PASS: 67 tools; write and missing-credential calls blocked")
         finally:
             process.stdin.close()
             try:

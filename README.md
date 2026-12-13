@@ -30,3 +30,7 @@ Development only. Real Google access, tenant isolation with real credentials, Ch
 
 - [Former main](https://github.com/Yolol100/MarketingEngine/tree/archive/legacy-main-20261214)
 - [Former development](https://github.com/Yolol100/MarketingEngine/tree/archive/legacy-development-20261214)
+
+## Quality and supported runtime
+
+Linux Podman is the supported combined runtime. The primary engine is exercised with its complete upstream suite on Linux. Windows checks verify pinned sources and portable upstream behavior; seven upstream tests that specifically assume POSIX permissions or a Unix launcher are not Windows runtime claims. They remain required in the Linux suite. The gateway imports only the MCP Ads Google Ads module (not the entire multi-platform registry), retains all 67 exposed input schemas, bounds upstream waits and detects pagination loops. Explicit error envelopes are returned as MCP errors. Runtime provider egress and credentials remain disabled. See [QA master prompt](qa/MASTER-PROMPT.md).
