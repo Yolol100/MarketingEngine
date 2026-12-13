@@ -2,6 +2,10 @@
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
+import hmac
+import re
+import ssl
+import stat
 import json
 import os
 from pathlib import Path
@@ -22,7 +26,11 @@ PORT = int(os.environ.get("PGPORT", "5432"))
 DATABASE = os.environ.get("PGDATABASE", "marketingengine_staging")
 USER = os.environ.get("PGUSER", "me_worker")
 PASSWORD_FILE = Path(os.environ.get("PGPASSWORD_FILE", "/run/secrets/me-pg-worker-password"))
-BIND = "0.0.0.0"
+BIND = os.environ.get("HTTP_BIND", "127.0.0.1")
+TOKEN_FILE = Path(os.environ.get("HTTP_TOKEN_FILE", "/run/secrets/me-http-token"))
+TLS_CERT = os.environ.get("HTTP_TLS_CERT")
+TLS_KEY = os.environ.get("HTTP_TLS_KEY")
+MAX_JOBS_PER_TICK = 32
 HTTP_PORT = int(os.environ.get("HTTP_PORT", "8080"))
 EXPECTED = {"mode": "OFFLINE_ONLY", "client": CLIENT}
 LIVE_STATUS = {
@@ -31,6 +39,32 @@ LIVE_STATUS = {
     "gsc": "NOT_RUN",
     "gtm": "BLOCKED_PERMISSION",
 }
+
+
+def load_http_token(path):
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+        raise RuntimeError("HTTP_SECRET_PERMISSIONS_INVALID")
+    with path.open("rb") as f:
+        token = f.read(66).strip()
+    if not re.fullmatch(rb"[0-9a-f]{64}", token):
+        raise RuntimeError("HTTP_SECRET_INVALID")
+    return token
+
+
+def authorized(headers, token):
+    values = headers.get_all("Authorization", [])
+    if len(values) != 1:
+        return False
+    try:
+        return hmac.compare_digest(values[0].encode("ascii"), b"Bearer " + token)
+    except UnicodeEncodeError:
+        return False
+
+
+def validate_http_binding(bind, cert, key):
+    if bool(cert) != bool(key) or (bind != "127.0.0.1" and not cert):
+        raise RuntimeError("TLS_REQUIRED_FOR_NON_LOOPBACK")
 
 
 def connect():
@@ -98,7 +132,7 @@ def tick():
                 "SELECT me.enqueue_task(%s,%s,%s)", (CLIENT, kind, slot)
             ).fetchone()[0]
             queued += int(bool(inserted))
-        while True:
+        while processed < MAX_JOBS_PER_TICK:
             job = db.execute(
                 "SELECT task_kind,slot,claim_id FROM me.claim_task(%s)", (CLIENT,)
             ).fetchone()
@@ -124,12 +158,19 @@ def tick():
                 if existing is None or existing[0] != proof or existing[1] != metrics:
                     raise RuntimeError("REPORT_IDEMPOTENCY_CONFLICT")
             event_id = uuid.uuid5(uuid.NAMESPACE_URL, f"marketingengine:{CLIENT}:{kind}:{slot}")
-            db.execute(
+            audit = db.execute(
                 """INSERT INTO me.audit_log(client,event_id,observed_at,code,proof_sha256)
                    VALUES (%s,%s,%s,'OFFLINE_CENSUS_PASS',%s)
-                   ON CONFLICT(client,event_id) DO NOTHING""",
+                   ON CONFLICT(client,event_id) DO NOTHING RETURNING proof_sha256""",
                 (CLIENT, event_id, now, proof),
-            )
+            ).fetchone()
+            if audit is None:
+                previous = db.execute(
+                    "SELECT code,proof_sha256 FROM me.audit_log WHERE client=%s AND event_id=%s",
+                    (CLIENT, event_id),
+                ).fetchone()
+                if previous != ("OFFLINE_CENSUS_PASS", proof):
+                    raise RuntimeError("AUDIT_IDEMPOTENCY_CONFLICT")
             finished = db.execute(
                 "SELECT me.finish_task(%s,%s,%s,%s,%s)",
                 (CLIENT, kind, slot, claim_id, "OFFLINE_PASS"),
@@ -167,7 +208,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def require_authorization(self):
+        if authorized(self.headers, self.server.auth_token):
+            return True
+        self.send_json(401, {"status": "BLOCKED", "code": "AUTHORIZATION_REQUIRED"})
+        return False
+
     def do_GET(self):
+        if not self.require_authorization():
+            return
         if self.path != "/health":
             self.send_json(404, {"status": "NOT_FOUND"})
             return
@@ -177,6 +226,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(503, {"status": "BLOCKED", "code": "STAGING_HEALTH_FAILED"})
 
     def do_POST(self):
+        if not self.require_authorization():
+            return
         if self.path != "/tick":
             self.send_json(404, {"status": "NOT_FOUND"})
             return
@@ -203,4 +254,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer((BIND, HTTP_PORT), Handler).serve_forever()
+    token = load_http_token(TOKEN_FILE)
+    validate_http_binding(BIND, TLS_CERT, TLS_KEY)
+    with ThreadingHTTPServer((BIND, HTTP_PORT), Handler) as server:
+        server.auth_token = token
+        if TLS_CERT:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            context.load_cert_chain(TLS_CERT, TLS_KEY)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
+        server.serve_forever()

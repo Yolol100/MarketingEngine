@@ -11,3 +11,9 @@ n8n is the sole timer. Its draft workflow has a 15-minute Schedule Trigger and a
 The report counts (73, 35 Ads, 22 GA4, 14 GSC, 2 GTM) are offline request-plan coverage, not live provider performance metrics. Every response explicitly says `OFFLINE_ONLY` and `live_status=NOT_RUN`.
 
 Build with the pinned Python base image and `requirements-runtime.txt`. Never add provider secrets to the image or source tree.
+
+## Deployment and approval boundary
+
+The default HTTP bind is loopback, with a mandatory independent 64-hex-character bearer secret from a private file (mount with UID 65532, mode 0400). A non-loopback bind requires a TLS certificate/key pair; use an approved private hostname and trusted internal CA. Configure the n8n credential through the authorized credential UI, not in workflow code. Never disable certificate verification, AppArmor, SSRF safeguards or use another project's database credentials. Do not publish a public port. The worker limits each tick to 32 claimed tasks and validates existing audit receipts before acknowledging duplicates.
+
+Observed staging blockers: PostgreSQL process signaling was denied by the active AppArmor policy, preventing clean shutdown/restart; the shared n8n HTTP node rejected the temporary private IP under its SSRF policy. The temporary IP is no longer a target. The existing n8n draft has an explicit failing connection gate; keep it unpublished until an authorized administrator provisions the precise private route and a reviewed independent credential, confirms TLS and verifies clean persistent database restart. No blanket allowlists or security-policy edits are part of this candidate. An alternative native PostgreSQL node needs a dedicated scoped connection and a reviewed task-submission contract; do not reuse fixture credentials.
