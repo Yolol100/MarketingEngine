@@ -5,6 +5,7 @@ from .report_plans import REPORTS, GA4, GSC, EXTRA_DATED, report_plan
 from .ads_report_plans import ADS_REPORTS
 from .planning import OPERATIONS, plan
 from .targeted_plans import TARGETED_REPORTS, STREAM_ROUTES, targeted_plan
+from .authorization import authorization_for_plan, catalog_profiles, profile_for
 
 # Retain all fixed legacy read request templates, not separate duplicated MCP actions.
 # API acceptance of each legacy report is still NOT_RUN.
@@ -52,7 +53,9 @@ def is_dated(operation):
 def catalog():
     return {"status": "PLAN_ONLY", "provider_access": "NOT_RUN", "live_read_allowed": False,
             "live_write_allowed": False,
-            "operations": [{"operation": n, "target_type": TARGET_FIELDS[n.split(".")[0]],
+            "authorization_profiles": catalog_profiles(),
+            "operations": [{"operation": n, "authorization_profile": profile_for(n),
+                             "target_type": TARGET_FIELDS[n.split(".")[0]],
                              "required_parameter_keys": PARAMETER_KEYS.get(n, []),
                              "optional_parameter_keys": ["dimensions"] if n in AI_TYPES else [],
                              "date_range_required": is_dated(n),
@@ -110,6 +113,7 @@ def make_plan(operation, target=None, start=None, end=None, parameters=None, log
             raise Blocked("UNEXPECTED_REPORT_PARAMETERS")
         p = report_plan(cfg, "explicit_target", operation, start, end)
     return {**p.preview(), "provider_access": "NOT_RUN", "live_read_allowed": False,
+            "authorization_requirements": authorization_for_plan(operation, p.url),
             "request_template": {"method": p.method, "url": p.url, "body": p.body,
                                  "login_customer_id": p.login_customer_id},
             "limitations": ["Offline request construction only. No data was retrieved or changed.",
