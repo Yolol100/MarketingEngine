@@ -5,6 +5,7 @@ from google_plans.coverage import ALL_OPERATIONS, TARGET_FIELDS, is_dated, make_
 from google_plans.planning import OPERATIONS
 from google_plans.targeted_plans import TARGETED_REPORTS, STREAM_ROUTES
 from google_plans.core import Blocked
+from google_plans.authorization import prepare_consent, authorization_for_plan, requirements
 
 TARGETS={"ads":"1234567890", "ga4":"123456789", "gsc":"sc-domain:example.com",
          "gbp":"123456789", "crux":"https://example.com", "pagespeed":"https://example.com",
@@ -94,6 +95,65 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(len(c["operations"]),95)
         self.assertFalse(c["live_read_allowed"])
         self.assertFalse(c["live_write_allowed"])
+
+class AuthorizationPlanTest(unittest.TestCase):
+    def test_all_authorization_profiles_match_fixed_plans(self):
+        from sandbox.fixtures import all_arguments
+        catalog = make_plan("catalog")
+        profiles = {r["profile"]: r for r in catalog["authorization_profiles"]}
+        ops = {r["operation"]: r["authorization_profile"] for r in catalog["operations"]}
+        self.assertEqual(len(profiles), 12)
+        self.assertEqual(set(ops), ALL_OPERATIONS)
+        for op, args in all_arguments().items():
+            with self.subTest(operation=op):
+                p = make_plan(**args)
+                req = p["authorization_requirements"]
+                self.assertEqual(req, profiles[ops[op]])
+                self.assertFalse(req["live_read_allowed"])
+                self.assertFalse(req["live_write_allowed"])
+                self.assertEqual(req["provider_access"], "NOT_RUN")
+        self.assertEqual(set(profiles)-set(ops.values()), {"tag_manager", "indexing_status"})
+
+    def test_readonly_scopes_and_deduplication(self):
+        p = prepare_consent(["analytics_data", "analytics_admin", "search_console",
+                             "tag_manager", "youtube_data", "youtube_analytics"])
+        self.assertEqual({s.rsplit("/", 1)[-1] for s in p["oauth_scopes"]},
+                         {"analytics.readonly", "webmasters.readonly",
+                          "tagmanager.readonly", "youtube.readonly", "yt-analytics.readonly"})
+        self.assertFalse(p["live_read_allowed"])
+        self.assertFalse(p["live_write_allowed"])
+        self.assertEqual(p["separate_credentials"], [])
+
+    def test_broad_scope_requires_exact_approval(self):
+        for profile in ("ads", "merchant", "business_profile", "indexing_status"):
+            with self.subTest(profile=profile):
+                with self.assertRaisesRegex(Blocked, "BROAD_SCOPE_APPROVAL_REQUIRED"):
+                    prepare_consent([profile])
+                p = prepare_consent([profile], [profile])
+                self.assertFalse(p["live_write_allowed"])
+                self.assertFalse(p["live_read_allowed"])
+        with self.assertRaises(Blocked):
+            prepare_consent(["analytics_data"], ["ads"])
+
+    def test_public_keys_and_separate_indexing_credentials(self):
+        p = prepare_consent(["crux", "pagespeed", "indexing_status"], ["indexing_status"])
+        self.assertEqual(p["oauth_scopes"], [])
+        self.assertEqual(p["separate_credentials"], ["crux", "indexing_status", "pagespeed"])
+        self.assertEqual(requirements("crux")["auth_mode"], "api_key")
+
+    def test_unknown_profiles_and_wrong_service_refused(self):
+        for value in ([], ["drive"], ["analytics.edit"], [None], "ads"):
+            with self.assertRaises(Blocked):
+                prepare_consent(value)
+        for operation, url in (
+            ("ads.daily", "https://googleads.googleapis.com.evil.invalid/v26"),
+            ("ads.daily", "https://analyticsdata.googleapis.com/v1beta/properties/123:runReport"),
+            ("gsc.queries", "https://www.googleapis.com/youtube/v3/channels"),
+            ("ga4.realtime", "http://analyticsdata.googleapis.com/v1beta"),
+            ("ga4.realtime", "https://other@analyticsdata.googleapis.com/v1beta"),
+        ):
+            with self.assertRaises(Blocked):
+                authorization_for_plan(operation, url)
 
 if __name__=="__main__":
     unittest.main()
