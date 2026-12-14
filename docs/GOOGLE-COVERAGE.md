@@ -38,3 +38,28 @@ Official references:
 - https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1alpha/properties/runFunnelReport
 - https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
 - https://developers.google.com/webmaster-tools/v1/sites
+
+## Central authorization preparation (2026-12-14)
+
+The existing `google_request_plan` catalog describes 12 service-level authorization profiles, linked to all 95 fixed read/forecast plans. GTM and Indexing status are listed separately because their existing runtime tools are not request-plan entries. The MCP tool count is unchanged. No live requests are enabled.
+
+Use one suitable Google Cloud project where compatible. Select only the needed APIs and OAuth scopes, progressively. The primary upstream desktop OAuth implementation already supports state and PKCE; its default scope list also requests GA4 edits and GTM edit/publish scopes. Do not run that default authorization for the read-only Webactueel integration. A separately approved protected runtime must use the selected narrower scopes and bind verified grants to exact resource identities. Reuse existing credential management and official OAuth libraries rather than introducing a new secret store or arbitrary-URL executor.
+
+The pure `google_plans.authorization.prepare_consent` helper deduplicates selected scopes and rejects broader scopes without explicit selection-specific approval. It cannot authenticate a user, create a project, grant permissions, access credentials, exchange tokens or prove account access. Ads, Merchant and Business Profile require broad provider scopes even for reads; enforce independent application read-only restrictions and use read-only account roles where available. Ads project access and keyword-planning entitlement, Merchant developer registration and Business Profile project approval remain prerequisites. Indexing is separate and eligibility-restricted (notification metadata only). CrUX requires an API key; PageSpeed can use a restricted key for automation. The existing non-monetary YouTube report uses both selected read scopes. Keep keys and OAuth secrets out of MCP chat, source control, and logs.
+
+The existing plan tests cover every one of the 95 authorization mappings, scope selection, deduplication, broad scope approval, separate credentials and mismatched services. Successful local test run: 13/13, using synthetic arguments; zero Google requests.
+
+Next live stage (NOT_RUN): choose the authorized project and test identity, configure consent with a secure callback and owner-controlled secret storage, then prove the smallest read for each selected service against its exact resource. Do not request all scopes at once or enable writes, public listeners, customer-data access or billing automatically. Trends, Data Manager and specialist APIs retain separate prerequisites and NOT_RUN scope.
+
+Official authorization references:
+- https://developers.google.com/identity/protocols/oauth2/scopes
+- https://developers.google.com/identity/protocols/oauth2/web-server
+- https://developers.google.com/identity/protocols/oauth2/resources/best-practices
+- https://developers.google.com/google-ads/api/docs/oauth/access-model
+- https://developers.google.com/google-ads/api/docs/api-policy/access-levels
+- https://developers.google.com/merchant/api/guides/authorization/access-client-accounts
+- https://developers.google.com/my-business/content/prereqs
+- https://developers.google.com/youtube/analytics/reference/reports/query
+- https://developers.google.com/speed/docs/insights/v5/get-started
+- https://developer.chrome.com/docs/crux/api
+- https://developers.google.com/search/apis/indexing-api/v3/using-api
