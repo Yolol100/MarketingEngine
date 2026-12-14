@@ -24,6 +24,7 @@ if (web.project_id !== 'single-crowbar-142209' || web.redirect_uris?.length !== 
 
 const app = googleOAuth({
   redirectUri: callback.href,
+  startPage: true,
   clientId: web.client_id,
   customers: [config.customer],
   key: Buffer.from(load('marketing-google-storage-key').toString().trim(), 'base64'),
@@ -58,8 +59,11 @@ const server = createServer({
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><html lang="nl"><meta charset="utf-8"><title>MarketingEngine staging</title><h1>Search Console koppelen</h1><form method="post"><label>Eenmalige testcode <input name="launch" type="password" maxlength="43" autocomplete="off" required></label><button>Verder naar Google</button></form>');
     }
-    if (req.method !== 'POST' || req.headers.origin !== callback.origin ||
-        used || Date.now() > expires) return reject(403);
+    if (req.method !== 'POST') return reject(405);
+    if (req.headers.origin && req.headers.origin !== 'null' && req.headers.origin !== callback.origin) {
+      return reject(403);
+    }
+    if (used || Date.now() > expires) return reject(403);
     let body = '';
     for await (const chunk of req) {
       body += chunk;
@@ -69,6 +73,7 @@ const server = createServer({
     if (used || Date.now() > expires || params.getAll('launch').length !== 1 ||
         !authorized(params.get('launch'))) return reject(403);
     used = true;
+    req.headers.origin = callback.origin;
     req.url = start + '?customer=' + encodeURIComponent(config.customer.id);
     req.headers['x-marketing-operator'] = config.customer.operator;
     return handle(req, res);
