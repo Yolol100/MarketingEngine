@@ -55,7 +55,7 @@ function openStore(path, key) {
   };
 }
 
-export function googleOAuth({ redirectUri, clientId, customers, key, databasePath, oauthClient }) {
+export function googleOAuth({ redirectUri, clientId, customers, key, databasePath, oauthClient, startPage = false }) {
   const callback = new URL(redirectUri);
   if (callback.protocol !== 'https:' || callback.username || callback.password ||
       callback.search || callback.hash || !callback.pathname.endsWith('/callback')) {
@@ -162,6 +162,12 @@ export function googleOAuth({ redirectUri, clientId, customers, key, databasePat
       google.searchParams.set('nonce', nonce);
       store.issue(hash(state), hash(browser), { id: customer.id, binding, operator: customer.operator, verifier: codeVerifier, nonce });
       res.setHeader('Set-Cookie', cookie(browser, 300));
+      if (startPage) {
+        if (google.origin !== 'https://accounts.google.com') return reply(502, { error: 'google_request_failed' });
+        const href = google.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end('<!doctype html><html lang="nl"><meta charset="utf-8"><title>Google-toestemming</title><h1>Search Console alleen lezen</h1><a rel="noreferrer" href="' + href + '">Google-toestemming openen</a>');
+      }
       res.writeHead(303, { Location: google.href });
       return res.end();
     }
