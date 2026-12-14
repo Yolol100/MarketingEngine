@@ -54,6 +54,7 @@ const server = createServer({
     }
     if (url.pathname !== start) return reject(404);
     if (req.method === 'GET') {
+      res.setHeader('Referrer-Policy', 'same-origin');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><html lang="nl"><meta charset="utf-8"><title>MarketingEngine staging</title><h1>Search Console koppelen</h1><form method="post"><label>Eenmalige testcode <input name="launch" type="password" maxlength="43" autocomplete="off" required></label><button>Verder naar Google</button></form>');
     }
