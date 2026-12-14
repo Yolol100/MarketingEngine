@@ -12,24 +12,26 @@ const databasePath = join(folder, 'grants.sqlite');
 const origin = 'https://marketing.example.test';
 const prefix = '/oauth/google';
 const scope = 'https://www.googleapis.com/auth/webmasters.readonly';
+const emailScope = 'https://www.googleapis.com/auth/userinfo.email';
 const property = 'sc-domain:first.example.test';
 const config = {
   redirectUri: origin + prefix + '/callback', clientId: 'fixture-web', databasePath,
   customers: [
     { id: 'first', operator: 'operator-1', subject: 'subject-1', property },
-    { id: 'second', operator: 'operator-2', subject: 'subject-2', property: 'sc-domain:second.example.test' },
+    { id: 'second', operator: 'operator-2', email: 'operator@example.test', property: 'sc-domain:second.example.test' },
   ],
   key: Buffer.alloc(32, 1),
 };
 let authUrl;
 let subject = 'subject-1';
+let verifiedEmail = true;
 let grantScope = 'openid ' + scope;
 let exchanges = 0;
 let reads = 0;
 const oauthClient = () => ({
   generateCodeVerifierAsync: async () => ({ codeVerifier: 'fixture-verifier', codeChallenge: 'fixture-challenge' }),
   generateAuthUrl(options) {
-    assert.deepEqual(options.scope, ['openid', scope]);
+    assert.deepEqual(options.scope, options.login_hint ? ['openid', emailScope, scope] : ['openid', scope]);
     assert.equal(options.include_granted_scopes, undefined);
     assert.equal(options.code_challenge_method, 'S256');
     return 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ state: options.state });
@@ -42,7 +44,7 @@ const oauthClient = () => ({
   },
   async verifyIdToken({ audience }) {
     assert.equal(audience, config.clientId);
-    return { getPayload: () => ({ sub: subject, nonce: authUrl.searchParams.get('nonce') }) };
+    return { getPayload: () => ({ sub: subject, email: 'operator@example.test', email_verified: verifiedEmail, nonce: authUrl.searchParams.get('nonce') }) };
   },
   setCredentials(credentials) {
     assert.deepEqual(credentials, { refresh_token: 'fixture-refresh-token' });
@@ -72,8 +74,8 @@ function call(path, headers = {}, method = 'GET') {
   });
 }
 const operator = { 'x-marketing-operator': 'operator-1' };
-async function start() {
-  const response = await call('/start?customer=first', { ...operator, Origin: origin }, 'POST');
+async function start(customer = 'first', identity = operator) {
+  const response = await call('/start?customer=' + customer, { ...identity, Origin: origin }, 'POST');
   assert.equal(response.status, 303);
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.match(response.headers['set-cookie'][0], /Secure; HttpOnly; SameSite=Lax/);
@@ -104,6 +106,15 @@ try {
   grantScope += ' https://www.googleapis.com/auth/webmasters';
   pending = await start();
   assert.equal((await call(pending.callback, pending.headers)).status, 403);
+
+  const secondOperator = { 'x-marketing-operator': 'operator-2' };
+  grantScope = 'openid email ' + scope;
+  verifiedEmail = false;
+  pending = await start('second', secondOperator);
+  assert.equal((await call(pending.callback, pending.headers)).status, 403);
+  verifiedEmail = true;
+  pending = await start('second', secondOperator);
+  assert.equal((await call(pending.callback, pending.headers)).status, 303);
 
   const probe = '/search-console?customer=first&property=' + encodeURIComponent(property);
   assert.equal((await call(probe, { 'x-marketing-operator': 'operator-2' })).status, 403);

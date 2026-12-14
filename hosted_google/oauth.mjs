@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 
 const READ_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
+const EMAIL_SCOPE = 'https://www.googleapis.com/auth/userinfo.email';
 const NONCE = /^[A-Za-z0-9_-]{43}$/;
 const random = () => randomBytes(32).toString('base64url');
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -63,14 +64,15 @@ export function googleOAuth({ redirectUri, clientId, customers, key, databasePat
   const prefix = callback.pathname.slice(0, -'/callback'.length);
   const store = openStore(databasePath, key);
   const bindings = new Map(customers.map(customer => {
-    const { id, operator, subject, property } = customer;
-    if (![id, operator, subject, property].every(value => typeof value === 'string' && value.length)) {
+    const { id, operator, subject, email, property } = customer;
+    if (Boolean(subject) === Boolean(email)) throw new Error('Expected exactly one Google identity');
+    if (![id, operator, subject ?? email, property].every(value => typeof value === 'string' && value.length)) {
       throw new Error('Incomplete customer binding');
     }
     return [id, Object.freeze({ ...customer })];
   }));
   if (bindings.size !== customers.length) throw new Error('Duplicate customer binding');
-  const bindingKey = customer => JSON.stringify([clientId, customer.id, customer.subject, customer.property]);
+  const bindingKey = customer => JSON.stringify([clientId, customer.id, customer.subject ?? customer.email, customer.property]);
   const cookieName = '__Secure-marketing-google';
   const cookie = (value, age) =>
     `${cookieName}=${value}; Path=${callback.pathname}; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`;
@@ -112,13 +114,18 @@ export function googleOAuth({ redirectUri, clientId, customers, key, databasePat
       const { tokens } = await auth.getToken({
         code: params.get('code'), codeVerifier: context.verifier, redirect_uri: redirectUri,
       });
-      const scopes = new Set(tokens.scope?.split(/\s+/));
-      if (!tokens.id_token || !tokens.refresh_token || !scopes.has('openid') || !scopes.has(READ_SCOPE) ||
-          [...scopes].some(scope => scope !== 'openid' && scope !== READ_SCOPE)) {
+      const scopes = new Set(tokens.scope?.split(/\s+/).map(scope => scope === 'email' ? EMAIL_SCOPE : scope));
+      const expectedScopes = ['openid', READ_SCOPE];
+      if (customer.email) expectedScopes.push(EMAIL_SCOPE);
+      if (!tokens.id_token || !tokens.refresh_token || scopes.size !== expectedScopes.length ||
+          expectedScopes.some(scope => !scopes.has(scope))) {
         return reply(403, { error: 'grant_denied' });
       }
       const payload = (await auth.verifyIdToken({ idToken: tokens.id_token, audience: clientId })).getPayload();
-      if (payload?.sub !== customer.subject || payload.nonce !== context.nonce) {
+      const identityMatches = customer.email
+        ? payload?.email_verified === true && typeof payload.email === 'string' && payload.email.toLowerCase() === customer.email.toLowerCase()
+        : payload?.sub === customer.subject;
+      if (!payload?.sub || !identityMatches || payload.nonce !== context.nonce) {
         return reply(403, { error: 'identity_denied' });
       }
       store.write(context.binding, tokens.refresh_token);
@@ -149,7 +156,8 @@ export function googleOAuth({ redirectUri, clientId, customers, key, databasePat
       const nonce = random();
       const google = new URL(auth.generateAuthUrl({
         redirect_uri: redirectUri, access_type: 'offline', prompt: 'consent',
-        scope: ['openid', READ_SCOPE], state, code_challenge: codeChallenge, code_challenge_method: 'S256',
+        scope: customer.email ? ['openid', EMAIL_SCOPE, READ_SCOPE] : ['openid', READ_SCOPE],
+        login_hint: customer.email, state, code_challenge: codeChallenge, code_challenge_method: 'S256',
       }));
       google.searchParams.set('nonce', nonce);
       store.issue(hash(state), hash(browser), { id: customer.id, binding, operator: customer.operator, verifier: codeVerifier, nonce });
