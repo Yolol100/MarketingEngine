@@ -7,7 +7,6 @@ const digest = (text) => createHash('sha256').update(text).digest('hex');
 const env = {
   WIF_PROVIDER: 'projects/100001/locations/global/workloadIdentityPools/example-pool/providers/example-provider',
   ADS_SERVICE_ACCOUNT: 'example@example-project.iam.gserviceaccount.com',
-  ADS_DEVELOPER_TOKEN: 'synthetic-developer-token',
   ADS_MCC_ID: '1234567890',
   ADS_EXPECTED_CLIENT_IDS: '3234567890,2234567890',
 };
@@ -31,7 +30,6 @@ test('preflight pins the entire sorted ID set, service account, and valid Google
   assert.throws(() => readConfig({ ...env, ADS_EXPECTED_CLIENT_IDS: '2234567890,4234567890' }, pins), /hierarchy/);
   assert.throws(() => readConfig({ ...env, ADS_SERVICE_ACCOUNT: 'different@example.test' }, pins), /account/);
   assert.throws(() => readConfig({ ...env, WIF_PROVIDER: 'https://example.test/' }, pins), /provider/);
-  assert.throws(() => readConfig({ ...env, ADS_DEVELOPER_TOKEN: '' }, pins), /developer/);
 });
 
 test('one fixed read-only request succeeds only for the exact direct pair, irrespective of order', async () => {
@@ -43,7 +41,7 @@ test('one fixed read-only request succeeds only for the exact direct pair, irres
     assert.equal(request.redirect, 'error');
     assert.equal(request.headers.authorization, 'Bearer ' + token);
     assert.equal(request.headers['login-customer-id'], '1234567890');
-    assert.equal(request.headers['developer-token'], env.ADS_DEVELOPER_TOKEN);
+    assert.equal(Object.hasOwn(request.headers, 'developer-token'), false);
     assert.deepEqual(JSON.parse(request.body), {
       query: 'SELECT customer_client.id, customer_client.level FROM customer_client WHERE customer_client.level = 1',
     });

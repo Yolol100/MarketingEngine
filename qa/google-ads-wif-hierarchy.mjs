@@ -21,7 +21,6 @@ export function readConfig(env, pins = {
   const {
     WIF_PROVIDER: provider,
     ADS_SERVICE_ACCOUNT: identity,
-    ADS_DEVELOPER_TOKEN: developerToken,
     ADS_MCC_ID: manager,
     ADS_EXPECTED_CLIENT_IDS: expectedIds,
   } = env;
@@ -29,16 +28,13 @@ export function readConfig(env, pins = {
 
   if (!PROVIDER_PATH.test(provider ?? '')) throw new ProbeFailure('invalid provider path');
   if (!identity || digest(identity) !== pins.identity) throw new ProbeFailure('unexpected service account');
-  if (!developerToken || !/^[\x21-\x7e]+$/.test(developerToken)) {
-    throw new ProbeFailure('missing or invalid developer token');
-  }
   if (!CUSTOMER_ID.test(manager ?? '') || clients.length !== 2
       || clients.some((id) => !CUSTOMER_ID.test(id) || id === manager)
       || new Set(clients).size !== 2
       || digest([manager, clients.join(',')].join(':')) !== pins.hierarchy) {
     throw new ProbeFailure('unexpected hierarchy configuration');
   }
-  return { manager, clients, developerToken };
+  return { manager, clients };
 }
 
 export async function verifyAdsHierarchy(config, accessToken, fetchImpl = fetch) {
@@ -55,7 +51,6 @@ export async function verifyAdsHierarchy(config, accessToken, fetchImpl = fetch)
       signal: AbortSignal.timeout(20_000),
       headers: {
         authorization: 'Bearer ' + accessToken,
-        'developer-token': config.developerToken,
         'login-customer-id': config.manager,
         'content-type': 'application/json',
       },
