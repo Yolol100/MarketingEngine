@@ -23,6 +23,15 @@ The runner uses a uniquely named pod with **network none**, no published ports, 
 - This is an infrastructure smoke test, not an Elementor form submission, browser conversion test, Google account acceptance test, or proof of Google Ads attribution.
 - Next integration: use an authorized local copy of the required plugin/version and a sanitized form export; no client submissions. Playwright inside the same isolated pod should verify validation failure, one real local save, two local messages, one storage-confirmed event, and no duplicates. To test actual GA4 receipt, use a separately authorized test property and container; don't open this offline runner to production or alter the existing API sandbox.
 
+## Browser replay acceptance
+
+An additional offline browser run used the original Elementor Pro 4.4.3 browser bundle and read-only HTML snapshots of two forms. Chromium ran inside the disposable pod. It did not have network access; document and JavaScript requests were served from the snapshots, and each form's real AJAX POST was intercepted and forwarded only to the lab WordPress adapter.
+
+- The browser received the same nested success-envelope shape that Elementor's client expects. Return both the success message and the nested data object; a missing nested object can stop the native success handlers before the data-layer push.
+- For each of the two forms: one saved row, two local mails, one event after storage, no extra event on replay, and zero events on opening or refreshing the thank-you page. Exactly two rows and four local mails across both form cases.
+- Real items tested: Elementor's JavaScript/AJAX request, WordPress, MariaDB, Mailpit, the Chromium runtime, and the existing client-side data-layer handler. The Elementor Pro **PHP** handler and actual Google receipt were not tested; the server-side Elementor handoff was simulated locally. Do not treat this result as permission to change a live GTM trigger.
+- The included smoke-test command does not run this extended browser scenario. To extend it for another project, fetch only public HTML and approved same-origin JavaScript, run Chromium without external network access, route its AJAX request to a disposable local handler, verify the native success event, and compare storage, mail and event counts. Do not commit customer snapshots, premium code, or credentials.
+
 ## Sources
 
 - [WordPress testing handbook: Email testing with Mailpit](https://make.wordpress.org/test/handbook/get-setup-for-testing/email-testing/)
