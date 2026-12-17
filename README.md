@@ -46,3 +46,7 @@ The upstream Git submodule remains pinned and unchanged. The build and primary C
 ## Isolated Google Sandbox
 
 A separate synthetic API QA runtime is available in [sandbox/](sandbox/README.md). It tests the 95 plan contracts and their simulated transport, additional GTM requests, and a bounded stateful Ads v25/GA4 scenario. The development gateway and real account permissions remain unchanged.
+
+## Staging Google Ads hierarchy check
+
+The manually dispatched WIF check uses Google Cloud project API access and Google Ads account authorization. It does not require a developer-token secret or send that header after the [developer token sunset](https://developers.google.com/google-ads/api/docs/api-policy/developer-token).

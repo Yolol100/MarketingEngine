@@ -43,7 +43,6 @@ jobs:
         env:
           WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
           ADS_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL }}
-          ADS_DEVELOPER_TOKEN: ${{ secrets.GOOGLE_ADS_DEVELOPER_TOKEN }}
           ADS_MCC_ID: ${{ secrets.GOOGLE_ADS_MCC_CUSTOMER_ID }}
           ADS_EXPECTED_CLIENT_IDS: ${{ secrets.GOOGLE_ADS_EXPECTED_DIRECT_CLIENT_IDS }}
 
@@ -65,6 +64,5 @@ jobs:
           WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
           ADS_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL }}
           ADS_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-          ADS_DEVELOPER_TOKEN: ${{ secrets.GOOGLE_ADS_DEVELOPER_TOKEN }}
           ADS_MCC_ID: ${{ secrets.GOOGLE_ADS_MCC_CUSTOMER_ID }}
           ADS_EXPECTED_CLIENT_IDS: ${{ secrets.GOOGLE_ADS_EXPECTED_DIRECT_CLIENT_IDS }}
