@@ -1,0 +1,74 @@
+name: MarketingEngine staging Ads conversion diagnostics
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_read_only:
+        description: Confirm this is an approved read of the two pinned clients
+        required: true
+        type: boolean
+        default: false
+      recipient_public_key_spki:
+        description: One-use RSA public key in DER SPKI base64; never supply a private key
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  ads-diagnostics-read:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch'
+          && github.repository_id == '1472131513'
+          && github.repository_owner_id == '22932777'
+          && github.ref == 'refs/heads/main'
+          && github.ref_protected
+          && inputs.confirm_read_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: marketingengine-staging
+    concurrency:
+      group: marketingengine-staging-ads-conversion-diagnostics
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out protected main revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify offline contract
+        run: node --test qa/google-ads-wif-hierarchy.test.mjs qa/google-ads-wif-conversion-diagnostics.test.mjs
+
+      - name: Validate pinned staging configuration and recipient public key
+        run: node qa/google-ads-wif-conversion-diagnostics.mjs --preflight
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          ADS_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL }}
+          ADS_MCC_ID: ${{ secrets.GOOGLE_ADS_MCC_CUSTOMER_ID }}
+          ADS_EXPECTED_CLIENT_IDS: ${{ secrets.GOOGLE_ADS_EXPECTED_DIRECT_CLIENT_IDS }}
+          PROOF_RECIPIENT_SPKI: ${{ inputs.recipient_public_key_spki }}
+
+      - name: Exchange GitHub OIDC for a short-lived Ads access token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL }}
+          token_format: access_token
+          access_token_lifetime: 300s
+          access_token_scopes: https://www.googleapis.com/auth/adwords
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Read the two pinned conversion imports and encrypt aggregates
+        run: node qa/google-ads-wif-conversion-diagnostics.mjs --live
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          ADS_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_ADS_SERVICE_ACCOUNT_EMAIL }}
+          ADS_MCC_ID: ${{ secrets.GOOGLE_ADS_MCC_CUSTOMER_ID }}
+          ADS_EXPECTED_CLIENT_IDS: ${{ secrets.GOOGLE_ADS_EXPECTED_DIRECT_CLIENT_IDS }}
+          ADS_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PROOF_RECIPIENT_SPKI: ${{ inputs.recipient_public_key_spki }}
