@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "dependencies": {"@crvouga/mockingbird-service-google-ads": "1.25.1"},
+  "dependencies": {"@crvouga/mockingbird-service-google-ads": "1.27.0"},
   "overrides": {"hono": "4.13.26"}
 }
