@@ -1,6 +1,6 @@
 # Webactueel MarketingEngine
 
-One local development MCP endpoint. Google Marketing Agent is the primary implementation; selected Google Ads reports from MCP Ads and ecommerce/SEO reports from Google Ecommerce MCP supplement it. Selected pure request templates from the archived Webactueel engine supplement the three upstream projects.
+This repository provides one local development MCP endpoint. Google Marketing Agent is the primary implementation; selected Google Ads reports from MCP Ads and ecommerce/SEO reports from Google Ecommerce MCP supplement it. Selected pure request templates from the archived Webactueel engine supplement the three upstream projects.
 
 ## Source and licensing
 
@@ -24,7 +24,13 @@ Requires Podman and access to dependency registries at build time. The runtime i
 
 ## Release status
 
-Development only. Real Google access, tenant isolation with real credentials, ChatGPT connection, n8n scheduling, Qwen integration, and any writes or budgets require separate authorized implementation and acceptance. Missing responses are not zero. Do not expose an unauthenticated upstream HTTP server. The software is not a claim of support for every Google product.
+**Repository runtime:** the checked-in `run.sh` and synthetic QA sandbox are development-only. Their network and credential isolation is intentional. Real Google access, tenant isolation with real credentials, ChatGPT connection, n8n scheduling, Qwen integration, and any writes or budgets require separate authorized implementation and acceptance.
+
+**Separately deployed service (status as of 1 January 2027):** an operator reports that a MarketingEngine Google OAuth service is deployed and active on a VPS. A separate status check observed an HTTP 200 response from its start route, which establishes reachability only. The running artifact's correspondence to this repository, restart persistence, and successful Google owner authorization have not been independently established here. The development image and QA results do not establish those facts. Do not equate the separately deployed service with the checked-in development runtime.
+
+**Operational scope:** Google Ads work was stopped on 1 January 2027; MarketingEngine continues independently. Ads-related source, offline plans, QA artifacts and manually dispatched workflows are retained as historical or development capabilities, not evidence of an active Ads integration or authorization to operate Ads. No provider or deployment settings are changed by this documentation update.
+
+Missing responses are not zero. Do not expose an unauthenticated upstream HTTP server. The software is not a claim of support for every Google product.
 
 ## Legacy archive
 
@@ -33,7 +39,7 @@ Development only. Real Google access, tenant isolation with real credentials, Ch
 
 ## Quality and supported runtime
 
-Linux Podman is the supported combined runtime. The primary engine is exercised with its complete upstream suite on Linux. Windows checks verify pinned sources and portable upstream behavior; seven upstream tests that specifically assume POSIX permissions or a Unix launcher are not Windows runtime claims. They remain required in the Linux suite. The gateway imports only the selected Google-specific MCP Ads modules (not the entire multi-platform registry), retains all original 67 exposed input schemas, bounds upstream waits and detects pagination loops. Explicit error envelopes are returned as MCP errors. Nine supplemental Ads reads convert only the known no-account exception into an explicit authorization error; unexpected failures remain errors. Runtime provider egress and credentials remain disabled. See [QA master prompt](qa/MASTER-PROMPT.md).
+Linux Podman is the supported combined runtime. The primary engine is exercised with its complete upstream suite on Linux. Windows checks verify pinned sources and portable upstream behavior; seven upstream tests that specifically assume POSIX permissions or a Unix launcher are not Windows runtime claims. They remain required in the Linux suite. The gateway imports only the selected Google-specific MCP Ads modules (not the entire multi-platform registry), retains all original 67 exposed input schemas, bounds upstream waits and detects pagination loops. Explicit error envelopes are returned as MCP errors. Nine supplemental Ads reads convert only the known no-account exception into an explicit authorization error; unexpected failures remain errors. Provider egress and credentials remain disabled in the checked-in development runtime. See [QA master prompt](qa/MASTER-PROMPT.md).
 
 ## Google-only coverage expansion
 
@@ -41,7 +47,7 @@ The original 67 routes remain. Additional read candidates: 28 MCP Ads routes and
 
 ## Primary Node dependency security update
 
-The upstream Git submodule remains pinned and unchanged. The build and primary CI tests use the exact workspace manifest and npm lock under `locks/agent-mcp-package.json` and `locks/agent-package-lock.json`, with `google-ads-api` 26.1.0 and `googleapis` 191.0.0. A December 14, 2026 isolated candidate audit reported 0 npm production advisories (previously 18); the TypeScript build and all 244 primary tests passed with those files. This is not a claim of zero vulnerabilities in the entire container or of live Google API compatibility. No Google credentials, provider egress or live mutation permissions are enabled. The original upstream source, licenses and previous main remain available for rollback.
+The upstream Git submodule remains pinned and unchanged. The build and primary CI tests use the exact workspace manifest and npm lock under `locks/agent-mcp-package.json` and `locks/agent-package-lock.json`, with `google-ads-api` 26.1.0 and `googleapis` 191.0.0. A December 14, 2026 isolated candidate audit reported 0 npm production advisories (previously 18); the TypeScript build and all 244 primary tests passed with those files. This is not a claim of zero vulnerabilities in the entire container or of live Google API compatibility. No Google credentials, provider egress or live mutation permissions are enabled in this development build. The original upstream source, licenses and previous main remain available for rollback.
 
 ## Isolated Google Sandbox
 
@@ -49,4 +55,4 @@ A separate synthetic API QA runtime is available in [sandbox/](sandbox/README.md
 
 ## Staging Google Ads hierarchy check
 
-The manually dispatched WIF check uses Google Cloud project API access and Google Ads account authorization. It does not require a developer-token secret or send that header after the [developer token sunset](https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
+Historical staging diagnostic (not part of the active operational scope). The manually dispatched WIF check uses Google Cloud project API access and Google Ads account authorization. It does not require a developer-token secret or send that header after the [developer token sunset](https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
