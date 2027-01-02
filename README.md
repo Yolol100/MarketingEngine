@@ -28,7 +28,7 @@ Requires Podman and access to dependency registries at build time. The runtime i
 
 **Separately deployed service (status as of 1 January 2027):** an operator reports that a MarketingEngine Google OAuth service is deployed and active on a VPS. A separate status check observed an HTTP 200 response from its start route, which establishes reachability only. The running artifact's correspondence to this repository, restart persistence, and successful Google owner authorization have not been independently established here. The development image and QA results do not establish those facts. Do not equate the separately deployed service with the checked-in development runtime.
 
-**Operational scope:** Google Ads work was stopped on 1 January 2027; MarketingEngine continues independently. Ads-related source, offline plans, QA artifacts and manually dispatched workflows are retained as historical or development capabilities, not evidence of an active Ads integration or authorization to operate Ads. No provider or deployment settings are changed by this documentation update.
+**Operational scope:** Google Ads work was stopped on 1 January 2027; MarketingEngine continues independently. Ads-related source, offline plans and QA artifacts are retained as historical or development capabilities, not evidence of an active Ads integration or authorization to operate Ads. The two manual staging Ads workflows were removed in PR #41 and must remain disabled (absent) under the current Ads stop decision. No provider or deployment settings are changed by this documentation update.
 
 Missing responses are not zero. Do not expose an unauthenticated upstream HTTP server. The software is not a claim of support for every Google product.
 
@@ -53,6 +53,3 @@ The upstream Git submodule remains pinned and unchanged. The build and primary C
 
 A separate synthetic API QA runtime is available in [sandbox/](sandbox/README.md). It tests the 95 plan contracts and their simulated transport, additional GTM requests, and a bounded stateful Ads v25/GA4 scenario. The development gateway and real account permissions remain unchanged.
 
-## Staging Google Ads hierarchy check
-
-Historical staging diagnostic (not part of the active operational scope). The manually dispatched WIF check uses Google Cloud project API access and Google Ads account authorization. It does not require a developer-token secret or send that header after the [developer token sunset](https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
